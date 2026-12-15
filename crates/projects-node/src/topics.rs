@@ -1,15 +1,20 @@
 //! The one generic piece: opening a typed topic and feeding its operations to
 //! the reducer of the feature that owns it. It knows nothing about the domain.
+//!
+//! Every open topic is applied by one loop, one operation at a time, so there
+//! is a single order of operations across all topics.
 
 use std::collections::HashMap;
 use std::future::Future;
 use std::sync::Arc;
 
-use futures::StreamExt;
+use futures::future::BoxFuture;
+use futures::stream::{self, BoxStream};
+use futures::{FutureExt, StreamExt};
 use p2panda::Hash;
 use p2panda::streams::{ProcessedOperation, StreamEvent, StreamPublisher, StreamSubscription};
-use tokio::sync::{Mutex, oneshot};
-use tokio::task::AbortHandle;
+use tokio::sync::{Mutex, mpsc, oneshot};
+use tokio_stream::StreamMap;
 
 use crate::topic::{Op, Topic};
 
@@ -41,18 +46,38 @@ pub trait Reducer<O: Op>: Send + Sync + 'static {
 type Applied = Result<(), String>;
 type Waiters = Arc<Mutex<HashMap<Hash, oneshot::Sender<Applied>>>>;
 
+/// One operation ready to be applied, with its topic's types erased so the
+/// loop can hold the operations of every kind.
+type Application = BoxFuture<'static, ()>;
+
+enum TopicChange {
+    Opened {
+        id: p2panda::Topic,
+        applications: BoxStream<'static, Application>,
+    },
+    Closed {
+        id: p2panda::Topic,
+    },
+}
+
 #[derive(Clone)]
 pub struct Topics {
     p2p: Arc<p2panda::Node>,
+    changes: mpsc::UnboundedSender<TopicChange>,
 }
 
 impl Topics {
     pub fn new(p2p: p2panda::Node) -> Self {
-        Self { p2p: Arc::new(p2p) }
+        let (changes, topic_changes) = mpsc::unbounded_channel();
+        tokio::spawn(apply_all_operations(topic_changes));
+        Self {
+            p2p: Arc::new(p2p),
+            changes,
+        }
     }
 
     /// Starts syncing `topic` and applying its operations with `reducer`, in
-    /// a task of its own.
+    /// the loop all topics share.
     pub async fn open<O: Op>(
         &self,
         topic: Topic<O>,
@@ -60,44 +85,95 @@ impl Topics {
     ) -> anyhow::Result<OpenTopic<O>> {
         let (publisher, subscription) = self.p2p.stream::<O>(topic.untyped()).await?;
         let waiters = Waiters::default();
-        let applying = tokio::spawn(apply_operations(
+        let applying = Arc::new(ApplyingTopic {
             topic,
-            subscription,
+            subscription: Mutex::new(subscription),
             reducer,
-            waiters.clone(),
-        ))
-        .abort_handle();
+            waiters: waiters.clone(),
+        });
+        self.change(TopicChange::Opened {
+            id: topic.untyped(),
+            applications: applying.applications(),
+        })?;
         Ok(OpenTopic {
+            id: topic.untyped(),
             publisher,
             waiters,
-            applying,
-            _topics: self.clone(),
+            topics: self.clone(),
         })
+    }
+
+    fn change(&self, change: TopicChange) -> anyhow::Result<()> {
+        self.changes
+            .send(change)
+            .map_err(|_| anyhow::anyhow!("the loop applying operations has stopped"))
     }
 }
 
-async fn apply_operations<O: Op>(
+async fn apply_all_operations(mut topic_changes: mpsc::UnboundedReceiver<TopicChange>) {
+    let mut topics = StreamMap::new();
+    loop {
+        tokio::select! {
+            change = topic_changes.recv() => match change {
+                Some(TopicChange::Opened { id, applications }) => {
+                    topics.insert(id, applications);
+                }
+                Some(TopicChange::Closed { id }) => {
+                    topics.remove(&id);
+                }
+                None => return,
+            },
+            Some((_, application)) = topics.next(), if !topics.is_empty() => application.await,
+        }
+    }
+}
+
+struct ApplyingTopic<O: Op, R> {
     topic: Topic<O>,
-    mut subscription: StreamSubscription<O>,
-    reducer: impl Reducer<O>,
+    // The loop takes the next operation and acks the previous one at
+    // different moments, never at once.
+    subscription: Mutex<StreamSubscription<O>>,
+    reducer: R,
     waiters: Waiters,
-) {
-    while let Some(event) = subscription.next().await {
-        let StreamEvent::Processed { operation, .. } = event else {
-            continue;
-        };
+}
+
+impl<O: Op, R: Reducer<O>> ApplyingTopic<O, R> {
+    fn applications(self: Arc<Self>) -> BoxStream<'static, Application> {
+        stream::unfold(self, |applying| async move {
+            let operation = applying.next_operation().await?;
+            let application = applying.clone().apply(operation).boxed();
+            Some((application, applying))
+        })
+        .boxed()
+    }
+
+    async fn next_operation(&self) -> Option<ProcessedOperation<O>> {
+        let mut subscription = self.subscription.lock().await;
+        loop {
+            if let StreamEvent::Processed { operation, .. } = subscription.next().await? {
+                return Some(operation);
+            }
+        }
+    }
+
+    async fn apply(self: Arc<Self>, operation: ProcessedOperation<O>) {
+        let topic = self.topic;
         let version = OpVersion::of(&operation);
-        let applied = reducer.apply(topic, operation.message(), version).await;
+        let applied = self
+            .reducer
+            .apply(topic, operation.message(), version)
+            .await;
         match &applied {
             Ok(()) => {
-                if let Err(err) = subscription.ack(operation.id()).await {
+                let acked = self.subscription.lock().await.ack(operation.id()).await;
+                if let Err(err) = acked {
                     tracing::error!(?topic, %err, "failed to ack operation");
                 }
             }
             // Left unacked so it is replayed on the next start.
             Err(err) => tracing::error!(?topic, %err, "failed to apply operation"),
         }
-        if let Some(waiter) = waiters.lock().await.remove(&operation.id()) {
+        if let Some(waiter) = self.waiters.lock().await.remove(&operation.id()) {
             let _publisher_gone = waiter.send(applied.map_err(|err| format!("{err:#}")));
         }
     }
@@ -106,20 +182,20 @@ async fn apply_operations<O: Op>(
 /// A topic that is being synced and applied. Having one is the only way to
 /// publish, so nothing can publish to a topic that is not open.
 pub struct OpenTopic<O: Op> {
+    id: p2panda::Topic,
     publisher: StreamPublisher<O>,
     waiters: Waiters,
-    applying: AbortHandle,
-    // Dropping the last `Topics` stops the p2panda node.
-    _topics: Topics,
+    // Dropping the last `Topics` stops the loop and the p2panda node.
+    topics: Topics,
 }
 
 impl<O: Op> Clone for OpenTopic<O> {
     fn clone(&self) -> Self {
         Self {
+            id: self.id,
             publisher: self.publisher.clone(),
             waiters: self.waiters.clone(),
-            applying: self.applying.clone(),
-            _topics: self._topics.clone(),
+            topics: self.topics.clone(),
         }
     }
 }
@@ -144,7 +220,7 @@ impl<O: Op> OpenTopic<O> {
     /// Stops syncing and applying the topic, for every clone of this handle.
     /// Publishes still waiting to be applied fail.
     pub async fn close(&self) -> anyhow::Result<()> {
-        self.applying.abort();
+        self.topics.change(TopicChange::Closed { id: self.id })?;
         self.waiters.lock().await.clear();
         self.publisher.close().await?;
         Ok(())
