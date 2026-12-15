@@ -11,7 +11,7 @@ build-e2e:
 
 # run the backend tests (includes two nodes syncing over localhost)
 test-node:
-    cargo test -p todo-node
+    cargo test -p projects-node
 
 # build the e2e app and run the spec against two instances
 e2e: build-e2e

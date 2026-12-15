@@ -2,8 +2,8 @@ mod commands;
 
 use std::path::PathBuf;
 
+use projects_node::{NodeConfig, ProjectsNode};
 use tauri::Manager;
-use todo_node::{NodeConfig, TodoNode};
 use tracing_subscriber::EnvFilter;
 
 /// `DATA_DIR` and `NETWORK` let e2e tests run several instances side by side,
@@ -28,17 +28,22 @@ pub fn run() {
     builder
         .setup(|app| {
             let config = node_config(app)?;
-            let node = tauri::async_runtime::block_on(TodoNode::spawn(config))?;
+            let node = tauri::async_runtime::block_on(ProjectsNode::spawn(config))?;
             app.manage(node);
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             commands::my_profile,
             commands::set_my_profile,
-            commands::todos,
-            commands::add_todo,
-            commands::update_todo,
-            commands::delete_todo,
+            commands::projects,
+            commands::create_project,
+            commands::join_project,
+            commands::leave_project,
+            commands::rename_project,
+            commands::tasks,
+            commands::add_task,
+            commands::update_task,
+            commands::delete_task,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

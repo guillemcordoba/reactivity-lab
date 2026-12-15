@@ -53,6 +53,32 @@ async function waitForTexts(
 		});
 }
 
+/** The row of `rowTestId` whose `labelTestId` child reads `text`. */
+async function rowWithText(
+	browser: WebdriverIO.Browser,
+	rowTestId: string,
+	labelTestId: string,
+	text: string,
+) {
+	let found: WebdriverIO.Element | undefined;
+	await browser.waitUntil(
+		async () => {
+			for (const row of await browser
+				.$$(`[data-testid="${rowTestId}"]`)
+				.getElements()) {
+				const label = row.$(`[data-testid="${labelTestId}"]`);
+				if ((await label.isExisting()) && (await label.getText()) === text) {
+					found = row;
+					return true;
+				}
+			}
+			return false;
+		},
+		{ timeoutMsg: `no ${rowTestId} "${text}"` },
+	);
+	return found!;
+}
+
 export async function expectNoProfile(browser: WebdriverIO.Browser) {
 	await byTestId(browser, 'profile-name-input').waitForDisplayed();
 	await waitForTexts(browser, 'profile-name', []);
@@ -82,56 +108,98 @@ export async function expectProfile(
 	await waitForTexts(browser, 'profile-name', [name]);
 }
 
-export async function addTodo(browser: WebdriverIO.Browser, text: string) {
-	await fill(browser, 'new-todo-text', text);
-	await click(browser, 'add-todo');
+export async function createProject(
+	browser: WebdriverIO.Browser,
+	name: string,
+) {
+	await fill(browser, 'new-project-name', name);
+	await click(browser, 'create-project');
 }
 
-async function todoRow(browser: WebdriverIO.Browser, text: string) {
-	let found: WebdriverIO.Element | undefined;
-	await browser.waitUntil(
-		async () => {
-			for (const row of await browser
-				.$$('[data-testid="todo"]')
-				.getElements()) {
-				const label = row.$('[data-testid="todo-text"]');
-				if ((await label.isExisting()) && (await label.getText()) === text) {
-					found = row;
-					return true;
-				}
-			}
-			return false;
-		},
-		{ timeoutMsg: `no todo "${text}"` },
-	);
-	return found!;
+export async function joinProject(browser: WebdriverIO.Browser, id: string) {
+	await fill(browser, 'join-project-id', id);
+	await click(browser, 'join-project');
 }
 
-export async function editTodo(
+export async function expectProjects(
+	browser: WebdriverIO.Browser,
+	names: string[],
+) {
+	if (names.length === 0) {
+		await byTestId(browser, 'no-projects').waitForDisplayed();
+		return;
+	}
+	await waitForTexts(browser, 'project-link', names);
+}
+
+export async function openProject(browser: WebdriverIO.Browser, name: string) {
+	const link = browser.$(`[data-testid="project-link"]=${name}`);
+	await link.waitForClickable();
+	await link.click();
+	await waitForTexts(browser, 'project-name', [name]);
+}
+
+export async function projectId(browser: WebdriverIO.Browser): Promise<string> {
+	const id = byTestId(browser, 'project-id');
+	await id.waitForDisplayed();
+	return await id.getText();
+}
+
+export async function renameProject(
+	browser: WebdriverIO.Browser,
+	name: string,
+) {
+	await click(browser, 'rename-project');
+	await fill(browser, 'rename-project-input', name);
+	await click(browser, 'save-project-name');
+}
+
+export async function expectProjectName(
+	browser: WebdriverIO.Browser,
+	name: string,
+) {
+	await waitForTexts(browser, 'project-name', [name]);
+}
+
+export async function leaveProject(browser: WebdriverIO.Browser) {
+	await click(browser, 'leave-project');
+}
+
+export async function goBack(browser: WebdriverIO.Browser) {
+	await click(browser, 'back');
+}
+
+export async function addTask(browser: WebdriverIO.Browser, text: string) {
+	await fill(browser, 'new-task-text', text);
+	await click(browser, 'add-task');
+}
+
+export async function editTask(
 	browser: WebdriverIO.Browser,
 	from: string,
 	to: string,
 ) {
-	const row = await todoRow(browser, from);
-	await row.$('[data-testid="edit-todo"]').click();
-	const input = row.$('[data-testid="edit-todo-input"]');
+	const row = await rowWithText(browser, 'task', 'task-text', from);
+	await row.$('[data-testid="edit-task"]').click();
+	const input = row.$('[data-testid="edit-task-input"]');
 	await input.waitForDisplayed();
 	await input.clearValue();
 	await input.setValue(to);
-	await row.$('[data-testid="save-todo"]').click();
+	await row.$('[data-testid="save-task"]').click();
 }
 
-export async function deleteTodo(browser: WebdriverIO.Browser, text: string) {
-	await (await todoRow(browser, text)).$('[data-testid="delete-todo"]').click();
+export async function deleteTask(browser: WebdriverIO.Browser, text: string) {
+	const row = await rowWithText(browser, 'task', 'task-text', text);
+	await row.$('[data-testid="delete-task"]').click();
 }
 
-export async function expectTodos(
+export async function expectTasks(
 	browser: WebdriverIO.Browser,
-	todos: string[],
+	tasks: string[],
 ) {
-	if (todos.length === 0) {
-		await byTestId(browser, 'no-todos').waitForDisplayed();
+	if (tasks.length === 0) {
+		await byTestId(browser, 'no-tasks').waitForDisplayed();
 		return;
 	}
-	await waitForTexts(browser, 'todo-text', todos);
+	await waitForTexts(browser, 'task-text', tasks);
 }

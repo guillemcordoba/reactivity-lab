@@ -1,21 +1,33 @@
-// Hand-written mirrors of the Rust types in crates/todo-node/src/model.rs
-// and events.rs.
+// Hand-written mirrors of the Rust types in crates/projects-node/src/profiles.rs
+// and projects.rs.
 
-declare const todoIdBrand: unique symbol;
+declare const projectIdBrand: unique symbol;
+declare const taskIdBrand: unique symbol;
 
-export type TodoId = string & { [todoIdBrand]: true };
+export type ProjectId = string & { [projectIdBrand]: true };
+export type TaskId = string & { [taskIdBrand]: true };
 
 export interface Profile {
 	name: string;
 }
 
-export interface Todo {
-	id: TodoId;
+export interface ProjectSummary {
+	id: ProjectId;
+	name: string;
+}
+
+export interface Task {
+	id: TaskId;
+	projectId: ProjectId;
 	text: string;
 }
 
 export type ProfileEvent = { type: 'profileSet'; profile: Profile };
 
-export type TodoListEvent =
-	| { type: 'todoUpserted'; todo: Todo }
-	| { type: 'todoRemoved'; todoId: TodoId };
+export type ProjectsEvent =
+	| { type: 'projectUpserted'; project: ProjectSummary }
+	| { type: 'projectRemoved'; projectId: ProjectId };
+
+export type ProjectEvent =
+	| { type: 'taskUpserted'; task: Task }
+	| { type: 'taskRemoved'; taskId: TaskId };
