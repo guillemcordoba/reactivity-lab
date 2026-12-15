@@ -1,0 +1,8 @@
+packages:
+  - ui
+  - e2e
+
+allowBuilds:
+  esbuild: true
+  edgedriver: true
+  geckodriver: true

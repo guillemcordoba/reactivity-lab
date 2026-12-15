@@ -1,0 +1,19 @@
+{
+	"name": "reactivity-lab",
+	"private": true,
+	"type": "module",
+	"scripts": {
+		"tauri": "tauri"
+	},
+	"devDependencies": {
+		"@tauri-apps/cli": "2.12.1",
+		"prettier": "^3.6.2",
+		"prettier-plugin-svelte": "^3.5.1",
+		"typescript": "^5.9.3"
+	},
+	"packageManager": "pnpm@11.28.5",
+	"engines": {
+		"node": ">=24 <25",
+		"pnpm": ">=11.0.0"
+	}
+}

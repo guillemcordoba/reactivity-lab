@@ -1,0 +1,7 @@
+target/
+node_modules/
+ui/build/
+ui/.svelte-kit/
+src-tauri/gen/
+.dbs/
+e2e/.logs/
