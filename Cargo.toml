@@ -1,5 +1,5 @@
 [workspace]
-members = ["crates/todo-node", "src-tauri"]
+members = ["crates/projects-node", "src-tauri"]
 resolver = "2"
 
 [workspace.dependencies]
@@ -14,7 +14,7 @@ tokio = { version = "1.43.0", features = ["sync", "rt", "macros"] }
 tokio-stream = { version = "0.1.17", features = ["sync"] }
 tracing = "0.1"
 
-todo-node = { path = "crates/todo-node" }
+projects-node = { path = "crates/projects-node" }
 
 # Same p2panda fork and rev as dash-chat, so lessons here carry over unchanged.
 p2panda = { git = "https://github.com/dash-chat/p2panda", rev = "5ba0bbcc62a419e2053d8518c96c54503d98a326" }

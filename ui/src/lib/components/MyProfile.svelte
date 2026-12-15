@@ -1,7 +1,7 @@
 <script lang="ts">
-	import { todoStore } from '$lib/store';
+	import { appStore } from '$lib/store';
 
-	const myProfile = todoStore.myProfile();
+	const myProfile = appStore.myProfile();
 
 	let draft = $state<string>();
 
@@ -10,7 +10,7 @@
 		if (draft === undefined) return;
 		const name = draft;
 		draft = undefined;
-		await todoStore.setMyProfile({ name });
+		await appStore.setMyProfile({ name });
 	}
 </script>
 

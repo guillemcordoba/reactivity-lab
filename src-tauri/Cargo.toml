@@ -14,7 +14,7 @@ tauri-build = { version = "2.7.3", features = [] }
 anyhow = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-todo-node = { workspace = true }
+projects-node = { workspace = true }
 tauri = { version = "2.12.4", features = [] }
 tokio = { workspace = true }
 tracing = { workspace = true }
