@@ -1,18 +1,14 @@
 //! Profiles: each node publishes its own on a topic derived from its key.
 
-pub(crate) mod apply;
-pub(crate) mod ops;
-mod table;
+pub(crate) mod store;
+pub(crate) mod topic;
 
 use std::sync::Arc;
 
-use futures::Stream;
 use serde::{Deserialize, Serialize};
+use tokio_stream::wrappers::BroadcastStream;
 
-use self::apply::ProfilesReducer;
-use self::ops::{ProfileOp, profile_topic};
-use self::table::ProfilesTable;
-use crate::events::{Events, MissedEvents};
+use self::topic::{ProfileOp, ProfileTopic};
 use crate::node::Node;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -31,46 +27,41 @@ pub enum ProfileEvent {
     ProfileSet { profile: Profile },
 }
 
-#[derive(Clone)]
-pub struct Profiles {
-    node: Arc<Node>,
-    table: ProfilesTable,
-    events: Events<ProfileEvent>,
-}
-
-impl Profiles {
-    pub(crate) async fn open(node: &Arc<Node>) -> anyhow::Result<Self> {
-        let table = ProfilesTable::create(node.db()).await?;
-        let events = Events::new();
-        let reducer = ProfilesReducer {
-            owner: node.me(),
-            table: table.clone(),
-            events: events.clone(),
-        };
-        node.open_topic(profile_topic(node.me()), reducer).await?;
-        Ok(Self {
-            node: node.clone(),
-            table,
-            events,
-        })
+impl Node {
+    pub fn profiles(self: &Arc<Self>) -> ProfilesHandle {
+        ProfilesHandle {
+            node: self.clone(),
+            topic: ProfileTopic(self.me()),
+        }
     }
 
+    pub(crate) async fn open_my_profile(&self) -> anyhow::Result<()> {
+        self.profile_topics.open(ProfileTopic(self.me())).await
+    }
+}
+
+/// Reads and writes the topic of this node's own profile.
+#[derive(Clone)]
+pub struct ProfilesHandle {
+    node: Arc<Node>,
+    topic: ProfileTopic,
+}
+
+impl ProfilesHandle {
     /// `None` until a profile has been created.
     pub async fn my_profile(&self) -> anyhow::Result<Option<Profile>> {
-        self.table.get(self.node.me()).await
+        self.node.profiles_store.get(self.topic.0).await
     }
 
     /// Creates the profile, or replaces it.
     pub async fn set_my_profile(&self, profile: Profile) -> anyhow::Result<()> {
-        let my_topic = profile_topic(self.node.me());
         self.node
-            .publish(my_topic, ProfileOp::SetProfile(profile))
+            .profile_topics
+            .publish(&self.topic, ProfileOp::SetProfile(profile))
             .await
     }
 
-    pub fn events(
-        &self,
-    ) -> impl Stream<Item = Result<ProfileEvent, MissedEvents>> + Send + 'static + use<> {
-        self.events.subscribe()
+    pub fn events(&self) -> BroadcastStream<ProfileEvent> {
+        self.node.profiles_store.events()
     }
 }

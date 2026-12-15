@@ -1,16 +1,26 @@
 use sqlx::SqlitePool;
+use tokio::sync::broadcast;
+use tokio_stream::wrappers::BroadcastStream;
 
-use super::{ProjectId, ProjectSummary, Task, TaskId};
+use super::{ProjectEvent, ProjectId, ProjectSummary, ProjectsEvent, Task, TaskId};
 
+const EVENTS_KEPT_FOR_A_SLOW_SUBSCRIBER: usize = 1024;
+
+/// The projects and tasks this node has applied. A write that changes
+/// something announces it.
+///
 /// `joined` is local to this node and never synced. Deleted tasks stay as
 /// tombstones, so a late `UpdateTask` cannot bring them back.
 #[derive(Clone)]
-pub(super) struct ProjectsTable {
+pub(crate) struct ProjectsStore {
     pool: SqlitePool,
+    projects_events: broadcast::Sender<ProjectsEvent>,
+    /// Every project's task events: a subscriber picks out its project's.
+    task_events: broadcast::Sender<ProjectEvent>,
 }
 
-impl ProjectsTable {
-    pub(super) async fn create(pool: &SqlitePool) -> anyhow::Result<Self> {
+impl ProjectsStore {
+    pub(crate) async fn create(pool: &SqlitePool) -> anyhow::Result<Self> {
         sqlx::raw_sql(
             "CREATE TABLE IF NOT EXISTS projects (
                 id TEXT PRIMARY KEY,
@@ -30,7 +40,36 @@ impl ProjectsTable {
         )
         .execute(pool)
         .await?;
-        Ok(Self { pool: pool.clone() })
+        Ok(Self {
+            pool: pool.clone(),
+            projects_events: broadcast::channel(EVENTS_KEPT_FOR_A_SLOW_SUBSCRIBER).0,
+            task_events: broadcast::channel(EVENTS_KEPT_FOR_A_SLOW_SUBSCRIBER).0,
+        })
+    }
+
+    pub(super) fn projects_events(&self) -> BroadcastStream<ProjectsEvent> {
+        BroadcastStream::new(self.projects_events.subscribe())
+    }
+
+    pub(super) fn task_events(&self) -> BroadcastStream<ProjectEvent> {
+        BroadcastStream::new(self.task_events.subscribe())
+    }
+
+    async fn announce_project(&self, project_id: &ProjectId) -> anyhow::Result<()> {
+        let project = self.summary(project_id).await?;
+        let _no_subscribers = self
+            .projects_events
+            .send(ProjectsEvent::ProjectUpserted { project });
+        Ok(())
+    }
+
+    /// Announces the task as it is stored, which is not always what the
+    /// operation said: an update can arrive before the create it follows.
+    async fn announce_task(&self, project_id: &ProjectId, task: &TaskId) -> anyhow::Result<()> {
+        if let Some(task) = self.task(project_id, task).await? {
+            let _no_subscribers = self.task_events.send(ProjectEvent::TaskUpserted { task });
+        }
+        Ok(())
     }
 
     pub(super) async fn joined(&self) -> anyhow::Result<Vec<ProjectSummary>> {
@@ -41,7 +80,7 @@ impl ProjectsTable {
         Ok(projects)
     }
 
-    pub(super) async fn summary(&self, project_id: &ProjectId) -> anyhow::Result<ProjectSummary> {
+    async fn summary(&self, project_id: &ProjectId) -> anyhow::Result<ProjectSummary> {
         let project = sqlx::query_as("SELECT id, name FROM projects WHERE id = ?")
             .bind(&project_id.0)
             .fetch_one(&self.pool)
@@ -49,8 +88,7 @@ impl ProjectsTable {
         Ok(project)
     }
 
-    /// Returns whether this node was not in the project already.
-    pub(super) async fn join(&self, project_id: &ProjectId) -> anyhow::Result<bool> {
+    pub(super) async fn join(&self, project_id: &ProjectId) -> anyhow::Result<()> {
         let written = sqlx::query(
             "INSERT INTO projects (id, joined) VALUES (?1, 1)
              ON CONFLICT (id) DO UPDATE SET joined = 1 WHERE projects.joined = 0",
@@ -59,7 +97,10 @@ impl ProjectsTable {
         .execute(&self.pool)
         .await?
         .rows_affected();
-        Ok(written > 0)
+        if written > 0 {
+            self.announce_project(project_id).await?;
+        }
+        Ok(())
     }
 
     pub(super) async fn is_joined(&self, project_id: &ProjectId) -> anyhow::Result<bool> {
@@ -71,23 +112,27 @@ impl ProjectsTable {
         Ok(joined.is_some())
     }
 
-    /// Returns whether this node was in the project.
-    pub(super) async fn leave(&self, project_id: &ProjectId) -> anyhow::Result<bool> {
+    pub(super) async fn leave(&self, project_id: &ProjectId) -> anyhow::Result<()> {
         let written = sqlx::query("UPDATE projects SET joined = 0 WHERE id = ? AND joined = 1")
             .bind(&project_id.0)
             .execute(&self.pool)
             .await?
             .rows_affected();
-        Ok(written > 0)
+        if written > 0 {
+            let _no_subscribers = self.projects_events.send(ProjectsEvent::ProjectRemoved {
+                project_id: project_id.clone(),
+            });
+        }
+        Ok(())
     }
 
-    /// Last writer wins. Returns whether this write was the last.
+    /// Last writer wins.
     pub(super) async fn rename(
         &self,
         project_id: &ProjectId,
         name: &str,
         written: &str,
-    ) -> anyhow::Result<bool> {
+    ) -> anyhow::Result<()> {
         let written = sqlx::query(
             "INSERT INTO projects (id, name, name_version) VALUES (?1, ?2, ?3)
              ON CONFLICT (id) DO UPDATE SET name = ?2, name_version = ?3
@@ -99,7 +144,10 @@ impl ProjectsTable {
         .execute(&self.pool)
         .await?
         .rows_affected();
-        Ok(written > 0)
+        if written > 0 {
+            self.announce_project(project_id).await?;
+        }
+        Ok(())
     }
 
     pub(super) async fn tasks(&self, project_id: &ProjectId) -> anyhow::Result<Vec<Task>> {
@@ -114,11 +162,7 @@ impl ProjectsTable {
     }
 
     /// `None` if the task is not there or was deleted.
-    pub(super) async fn task(
-        &self,
-        project_id: &ProjectId,
-        task: &TaskId,
-    ) -> anyhow::Result<Option<Task>> {
+    async fn task(&self, project_id: &ProjectId, task: &TaskId) -> anyhow::Result<Option<Task>> {
         let task = sqlx::query_as(
             "SELECT id, project_id, text FROM tasks
              WHERE project_id = ? AND id = ? AND deleted = 0",
@@ -130,8 +174,7 @@ impl ProjectsTable {
         Ok(task)
     }
 
-    /// Returns whether this changed anything. If an update got here first,
-    /// the task keeps the update's text and takes its place in the list from
+    /// If an update got here first, the task keeps the update's text and takes its place in the list from
     /// when it was created.
     pub(super) async fn create_task(
         &self,
@@ -139,7 +182,7 @@ impl ProjectsTable {
         task: &TaskId,
         text: &str,
         written: &str,
-    ) -> anyhow::Result<bool> {
+    ) -> anyhow::Result<()> {
         let changed = sqlx::query(
             "INSERT INTO tasks (project_id, id, text, created_version, version) VALUES (?1, ?2, ?3, ?4, ?4)
              ON CONFLICT (project_id, id) DO UPDATE SET created_version = ?4
@@ -152,18 +195,21 @@ impl ProjectsTable {
         .execute(&self.pool)
         .await?
         .rows_affected();
-        Ok(changed > 0)
+        if changed > 0 {
+            self.announce_task(project_id, task).await?;
+        }
+        Ok(())
     }
 
-    /// Last writer wins. Returns whether this write was the last. An update
-    /// that gets here before its task's create is kept, not dropped.
+    /// Last writer wins. An update that gets here before its task's create is
+    /// kept, not dropped.
     pub(super) async fn update_task(
         &self,
         project_id: &ProjectId,
         task: &TaskId,
         text: &str,
         written: &str,
-    ) -> anyhow::Result<bool> {
+    ) -> anyhow::Result<()> {
         let changed = sqlx::query(
             "INSERT INTO tasks (project_id, id, text, created_version, version) VALUES (?1, ?2, ?3, ?4, ?4)
              ON CONFLICT (project_id, id) DO UPDATE SET text = ?3, version = ?4
@@ -176,16 +222,19 @@ impl ProjectsTable {
         .execute(&self.pool)
         .await?
         .rows_affected();
-        Ok(changed > 0)
+        if changed > 0 {
+            self.announce_task(project_id, task).await?;
+        }
+        Ok(())
     }
 
-    /// A delete always wins. Returns whether the task was there to delete.
+    /// A delete always wins.
     pub(super) async fn delete_task(
         &self,
         project_id: &ProjectId,
         task: &TaskId,
         written: &str,
-    ) -> anyhow::Result<bool> {
+    ) -> anyhow::Result<()> {
         let changed = sqlx::query(
             "INSERT INTO tasks (project_id, id, text, created_version, version, deleted) VALUES (?1, ?2, '', ?3, ?3, 1)
              ON CONFLICT (project_id, id) DO UPDATE SET text = '', deleted = 1
@@ -197,6 +246,12 @@ impl ProjectsTable {
         .execute(&self.pool)
         .await?
         .rows_affected();
-        Ok(changed > 0)
+        if changed > 0 {
+            let _no_subscribers = self.task_events.send(ProjectEvent::TaskRemoved {
+                project_id: project_id.clone(),
+                task_id: task.clone(),
+            });
+        }
+        Ok(())
     }
 }

@@ -2,9 +2,8 @@
 //! the project's id: a node opens it when it creates or joins the project,
 //! reopens it at every start, and closes it when it leaves.
 
-pub(crate) mod apply;
-pub(crate) mod ops;
-mod table;
+pub(crate) mod store;
+pub(crate) mod topic;
 
 use std::fmt;
 use std::sync::Arc;
@@ -13,11 +12,10 @@ use futures::{Stream, StreamExt};
 use rand::Rng;
 use serde::{Deserialize, Serialize};
 use sqlx::FromRow;
+use tokio_stream::wrappers::BroadcastStream;
+use tokio_stream::wrappers::errors::BroadcastStreamRecvError;
 
-use self::apply::ProjectReducer;
-use self::ops::{ProjectOp, project_topic};
-use self::table::ProjectsTable;
-use crate::events::{Events, MissedEvents};
+use self::topic::{ProjectOp, ProjectTopic};
 use crate::node::Node;
 
 fn random_id() -> String {
@@ -107,111 +105,75 @@ impl ProjectEvent {
     }
 }
 
-/// The projects this node is in.
-#[derive(Clone)]
-pub struct Projects {
-    node: Arc<Node>,
-    table: ProjectsTable,
-    events: Events<ProjectsEvent>,
-    /// What happens inside every project this node is in.
-    task_events: Events<ProjectEvent>,
-}
-
-impl Projects {
-    pub(crate) async fn open(node: &Arc<Node>) -> anyhow::Result<Self> {
-        let projects = Self {
-            node: node.clone(),
-            table: ProjectsTable::create(node.db()).await?,
-            events: Events::new(),
-            task_events: Events::new(),
-        };
-        for project in projects.table.joined().await? {
-            projects.open_project(&project.id).await?;
-        }
-        Ok(projects)
-    }
-
-    pub async fn all(&self) -> anyhow::Result<Vec<ProjectSummary>> {
-        self.table.joined().await
-    }
-
-    pub async fn create_project(&self, name: String) -> anyhow::Result<Project> {
-        let project = self.join_project(ProjectId(random_id())).await?;
-        project.rename(name).await?;
-        Ok(project)
-    }
-
-    /// Starts syncing a project someone else created. Its name and tasks
-    /// arrive once a peer that has them is found.
-    pub async fn join_project(&self, project_id: ProjectId) -> anyhow::Result<Project> {
-        self.open_project(&project_id).await?;
-        if self.table.join(&project_id).await? {
-            let project = self.table.summary(&project_id).await?;
-            self.events
-                .announce(ProjectsEvent::ProjectUpserted { project });
-        }
-        Ok(self.handle(project_id))
-    }
-
-    /// Stops syncing the project. It stays with every other node that is in it.
-    pub async fn leave_project(&self, project_id: ProjectId) -> anyhow::Result<()> {
-        self.node.close_topic(project_topic(&project_id)).await?;
-        if self.table.leave(&project_id).await? {
-            self.events
-                .announce(ProjectsEvent::ProjectRemoved { project_id });
+impl Node {
+    pub(crate) async fn reopen_joined_projects(&self) -> anyhow::Result<()> {
+        for project in self.projects_store.joined().await? {
+            self.project_topics.open(ProjectTopic(project.id)).await?;
         }
         Ok(())
     }
 
+    /// The projects this node is in.
+    pub async fn projects(&self) -> anyhow::Result<Vec<ProjectSummary>> {
+        self.projects_store.joined().await
+    }
+
+    pub async fn create_project(self: &Arc<Self>, name: String) -> anyhow::Result<ProjectHandle> {
+        let project_handle = self.join_project(ProjectId(random_id())).await?;
+        project_handle.rename(name).await?;
+        Ok(project_handle)
+    }
+
+    /// Starts syncing a project someone else created. Its name and tasks
+    /// arrive once a peer that has them is found.
+    pub async fn join_project(
+        self: &Arc<Self>,
+        project_id: ProjectId,
+    ) -> anyhow::Result<ProjectHandle> {
+        let topic = ProjectTopic(project_id);
+        self.project_topics.open(topic.clone()).await?;
+        self.projects_store.join(&topic.0).await?;
+        Ok(self.project_handle(topic))
+    }
+
+    /// Stops syncing the project. It stays with every other node that is in it.
+    pub async fn leave_project(&self, project_id: ProjectId) -> anyhow::Result<()> {
+        let topic = ProjectTopic(project_id);
+        self.project_topics.close(&topic).await?;
+        self.projects_store.leave(&topic.0).await
+    }
+
     /// Fails if this node is not in the project.
-    pub async fn project(&self, project_id: ProjectId) -> anyhow::Result<Project> {
+    pub async fn project(self: &Arc<Self>, project_id: ProjectId) -> anyhow::Result<ProjectHandle> {
         anyhow::ensure!(
-            self.table.is_joined(&project_id).await?,
+            self.projects_store.is_joined(&project_id).await?,
             "not in project {project_id}"
         );
-        Ok(self.handle(project_id))
+        Ok(self.project_handle(ProjectTopic(project_id)))
     }
 
-    pub fn events(
-        &self,
-    ) -> impl Stream<Item = Result<ProjectsEvent, MissedEvents>> + Send + 'static + use<> {
-        self.events.subscribe()
+    pub fn projects_events(&self) -> BroadcastStream<ProjectsEvent> {
+        self.projects_store.projects_events()
     }
 
-    async fn open_project(&self, project_id: &ProjectId) -> anyhow::Result<()> {
-        let reducer = ProjectReducer {
-            project_id: project_id.clone(),
-            table: self.table.clone(),
-            projects_events: self.events.clone(),
-            task_events: self.task_events.clone(),
-        };
-        self.node
-            .open_topic(project_topic(project_id), reducer)
-            .await
-    }
-
-    fn handle(&self, id: ProjectId) -> Project {
-        Project {
-            id,
-            node: self.node.clone(),
-            table: self.table.clone(),
-            task_events: self.task_events.clone(),
+    fn project_handle(self: &Arc<Self>, topic: ProjectTopic) -> ProjectHandle {
+        ProjectHandle {
+            node: self.clone(),
+            topic,
         }
     }
 }
 
-/// One project this node is in.
+/// Reads and writes the topic of one project this node is in.
 #[derive(Clone)]
-pub struct Project {
-    id: ProjectId,
+pub struct ProjectHandle {
     node: Arc<Node>,
-    table: ProjectsTable,
-    task_events: Events<ProjectEvent>,
+    topic: ProjectTopic,
 }
 
-impl Project {
+impl ProjectHandle {
     pub fn id(&self) -> &ProjectId {
-        &self.id
+        &self.topic.0
     }
 
     pub async fn rename(&self, name: String) -> anyhow::Result<()> {
@@ -219,7 +181,7 @@ impl Project {
     }
 
     pub async fn tasks(&self) -> anyhow::Result<Vec<Task>> {
-        self.table.tasks(&self.id).await
+        self.node.projects_store.tasks(self.id()).await
     }
 
     pub async fn add_task(&self, text: String) -> anyhow::Result<TaskId> {
@@ -240,22 +202,21 @@ impl Project {
         self.publish(ProjectOp::DeleteTask { task }).await
     }
 
-    /// What happens inside this project, picked out of what happens inside
-    /// every project.
     pub fn events(
         &self,
-    ) -> impl Stream<Item = Result<ProjectEvent, MissedEvents>> + Send + 'static + use<> {
-        let id = self.id.clone();
-        self.task_events.subscribe().filter(move |event| {
+    ) -> impl Stream<Item = Result<ProjectEvent, BroadcastStreamRecvError>> + Send + 'static + use<>
+    {
+        let id = self.id().clone();
+        self.node.projects_store.task_events().filter(move |event| {
             let in_this_project = match event {
                 Ok(event) => event.project_id() == &id,
-                Err(MissedEvents) => true,
+                Err(BroadcastStreamRecvError::Lagged(_)) => true,
             };
             std::future::ready(in_this_project)
         })
     }
 
     async fn publish(&self, op: ProjectOp) -> anyhow::Result<()> {
-        self.node.publish(project_topic(&self.id), op).await
+        self.node.project_topics.publish(&self.topic, op).await
     }
 }

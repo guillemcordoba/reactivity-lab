@@ -1,48 +1,35 @@
 use std::fmt;
-use std::marker::PhantomData;
+use std::future::Future;
 
+use p2panda::operation::Header;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 
-/// What a topic can carry: any type p2panda can encode and hand to a task.
-pub trait Op: Serialize + DeserializeOwned + Clone + fmt::Debug + Send + Sync + 'static {}
+/// One kind of topic: what its operations are, where they are applied, and
+/// how. A value of the type is one topic of that kind.
+pub(crate) trait Topic: Clone + fmt::Debug + Send + Sync + 'static {
+    type Op: Serialize + DeserializeOwned + Clone + fmt::Debug + Send + Sync + 'static;
+    type Store: Clone + Send + Sync + 'static;
 
-impl<T> Op for T where T: Serialize + DeserializeOwned + Clone + fmt::Debug + Send + Sync + 'static {}
+    /// Every node derives the same id for the same topic.
+    fn id(&self) -> p2panda::Topic;
 
-/// A topic's id, typed by the operations it carries: publishing a task
-/// operation on a profile topic does not compile.
-pub struct Topic<O> {
-    id: p2panda::Topic,
-    // `fn() -> O` keeps `Topic<O>` Send + Sync whatever `O` is.
-    op: PhantomData<fn() -> O>,
+    /// Applies one operation of this topic, whoever wrote it: this node or a
+    /// peer. The header says who wrote it and when. How concurrent
+    /// operations merge is each kind's own choice.
+    ///
+    /// The same operation can be applied more than once: when it is
+    /// published and again when it comes back through the topic, and again
+    /// after a crash. A second time must change nothing.
+    fn apply(
+        &self,
+        store: &Self::Store,
+        header: &Header,
+        op: &Self::Op,
+    ) -> impl Future<Output = anyhow::Result<()>> + Send;
 }
 
-impl<O> Topic<O> {
-    /// The topic every node derives from the same `parts`. Each feature
-    /// starts them with its own prefix, so two features never share an id.
-    pub(crate) fn derive(parts: &[&[u8]]) -> Self {
-        Self {
-            id: p2panda::Hash::digest(parts.concat()).into(),
-            op: PhantomData,
-        }
-    }
-
-    pub(crate) fn id(&self) -> p2panda::Topic {
-        self.id
-    }
-}
-
-// Derives would require the same traits on `O`.
-impl<O> Clone for Topic<O> {
-    fn clone(&self) -> Self {
-        *self
-    }
-}
-
-impl<O> Copy for Topic<O> {}
-
-impl<O> fmt::Debug for Topic<O> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "Topic<{}>({})", std::any::type_name::<O>(), self.id)
-    }
+/// Each kind starts `parts` with its own prefix, so two kinds never share an id.
+pub(crate) fn derive_topic_id(parts: &[&[u8]]) -> p2panda::Topic {
+    p2panda::Hash::digest(parts.concat()).into()
 }

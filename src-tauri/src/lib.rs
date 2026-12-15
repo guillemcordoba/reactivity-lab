@@ -2,7 +2,7 @@ mod commands;
 
 use std::path::PathBuf;
 
-use projects_node::{NodeConfig, ProjectsNode};
+use projects_node::{Node, NodeConfig};
 use tauri::Manager;
 use tracing_subscriber::EnvFilter;
 
@@ -28,7 +28,7 @@ pub fn run() {
     builder
         .setup(|app| {
             let config = node_config(app)?;
-            let node = tauri::async_runtime::block_on(ProjectsNode::spawn(config))?;
+            let node = tauri::async_runtime::block_on(Node::spawn(config))?;
             app.manage(node);
             Ok(())
         })
