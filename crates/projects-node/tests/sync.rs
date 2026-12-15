@@ -125,7 +125,10 @@ async fn each_handle_announces_its_own_events() {
     ));
     assert_eq!(
         project_events.next().await,
-        Some(Ok(ProjectEvent::TaskRemoved { task_id: task }))
+        Some(Ok(ProjectEvent::TaskRemoved {
+            project_id: project.id().clone(),
+            task_id: task
+        }))
     );
     assert!(matches!(
         other_events.next().await,

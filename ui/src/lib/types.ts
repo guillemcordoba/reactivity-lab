@@ -30,4 +30,4 @@ export type ProjectsEvent =
 
 export type ProjectEvent =
 	| { type: 'taskUpserted'; task: Task }
-	| { type: 'taskRemoved'; taskId: TaskId };
+	| { type: 'taskRemoved'; projectId: ProjectId; taskId: TaskId };

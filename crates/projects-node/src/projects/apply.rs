@@ -10,7 +10,7 @@ pub(crate) struct ProjectReducer {
     pub(super) project_id: ProjectId,
     pub(super) table: ProjectsTable,
     pub(super) projects_events: Events<ProjectsEvent>,
-    pub(super) events: Events<ProjectEvent>,
+    pub(super) task_events: Events<ProjectEvent>,
 }
 
 impl Reducer<ProjectOp> for ProjectReducer {
@@ -45,7 +45,8 @@ impl Reducer<ProjectOp> for ProjectReducer {
             }
             ProjectOp::DeleteTask { task } => {
                 if self.table.delete_task(project_id, task, &written).await? {
-                    self.events.announce(ProjectEvent::TaskRemoved {
+                    self.task_events.announce(ProjectEvent::TaskRemoved {
+                        project_id: project_id.clone(),
                         task_id: task.clone(),
                     });
                 }
@@ -60,7 +61,8 @@ impl ProjectReducer {
     /// operation said: an update can arrive before the create it follows.
     async fn announce_task(&self, task_id: &TaskId) -> anyhow::Result<()> {
         if let Some(task) = self.table.task(&self.project_id, task_id).await? {
-            self.events.announce(ProjectEvent::TaskUpserted { task });
+            self.task_events
+                .announce(ProjectEvent::TaskUpserted { task });
         }
         Ok(())
     }

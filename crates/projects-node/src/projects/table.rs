@@ -62,6 +62,15 @@ impl ProjectsTable {
         Ok(written > 0)
     }
 
+    pub(super) async fn is_joined(&self, project_id: &ProjectId) -> anyhow::Result<bool> {
+        let joined: Option<(i64,)> =
+            sqlx::query_as("SELECT 1 FROM projects WHERE id = ? AND joined = 1")
+                .bind(&project_id.0)
+                .fetch_optional(&self.pool)
+                .await?;
+        Ok(joined.is_some())
+    }
+
     /// Returns whether this node was in the project.
     pub(super) async fn leave(&self, project_id: &ProjectId) -> anyhow::Result<bool> {
         let written = sqlx::query("UPDATE projects SET joined = 0 WHERE id = ? AND joined = 1")
