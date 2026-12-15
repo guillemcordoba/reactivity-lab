@@ -4,7 +4,7 @@ use super::ops::ProjectOp;
 use super::table::ProjectsTable;
 use super::{ProjectEvent, ProjectId, ProjectsEvent, TaskId};
 use crate::events::Events;
-use crate::reducer::{Reducer, write_order};
+use crate::reducer::Reducer;
 
 pub(crate) struct ProjectReducer {
     pub(super) project_id: ProjectId,
@@ -16,7 +16,7 @@ pub(crate) struct ProjectReducer {
 impl Reducer<ProjectOp> for ProjectReducer {
     async fn apply(&self, header: &Header, op: &ProjectOp) -> anyhow::Result<()> {
         let project_id = &self.project_id;
-        let written = write_order(header);
+        let written = last_write_wins(header);
         match op {
             ProjectOp::Rename { name } => {
                 if self.table.rename(project_id, name, &written).await? {
@@ -64,4 +64,13 @@ impl ProjectReducer {
         }
         Ok(())
     }
+}
+
+/// A project's name and a task's text merge by last write wins: of two
+/// concurrent writes, every node keeps the one with the later timestamp, the
+/// operation's hash breaking ties. Creating a task cannot conflict, and a
+/// delete always wins.
+fn last_write_wins(header: &Header) -> String {
+    let timestamp: u64 = header.extensions.timestamp().into();
+    format!("{timestamp:020}-{}", header.hash())
 }
