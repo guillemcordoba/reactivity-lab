@@ -62,7 +62,10 @@ pub(crate) type OpenTopics<O, R> = Mutex<HashMap<p2panda::Topic, OpenTopic<O, R>
 pub(crate) struct OpenTopic<O, R> {
     publisher: StreamPublisher<O>,
     reducer: Arc<R>,
-    applying: AbortHandle,
+    /// Held while one operation of this topic is applied, by the task that
+    /// reads the topic and by `publish`, so they never interleave.
+    apply_lock: Arc<Mutex<()>>,
+    task: AbortHandle,
 }
 
 impl Node {
@@ -120,13 +123,19 @@ impl Node {
         }
         let (publisher, operations) = self.p2p.stream::<O>(topic.id()).await?;
         let reducer = Arc::new(reducer);
-        let applying = tokio::spawn(apply_operations(operations, reducer.clone()));
+        let apply_lock = Arc::<Mutex<()>>::default();
+        let task = tokio::spawn(apply_operations(
+            operations,
+            reducer.clone(),
+            apply_lock.clone(),
+        ));
         open_topics.insert(
             topic.id(),
             OpenTopic {
                 publisher,
                 reducer,
-                applying: applying.abort_handle(),
+                apply_lock,
+                task: task.abort_handle(),
             },
         );
         Ok(())
@@ -138,14 +147,19 @@ impl Node {
     where
         Self: Holds<O>,
     {
-        let (publisher, reducer) = {
+        let (publisher, reducer, apply_lock) = {
             let open_topics = Holds::<O>::open_topics(self).lock().await;
             let open_topic = open_topics
                 .get(&topic.id())
                 .ok_or_else(|| anyhow::anyhow!("{topic:?} is not open"))?;
-            (open_topic.publisher.clone(), open_topic.reducer.clone())
+            (
+                open_topic.publisher.clone(),
+                open_topic.reducer.clone(),
+                open_topic.apply_lock.clone(),
+            )
         };
         let published = publisher.publish(op.clone()).await?.await?;
+        let _applying = apply_lock.lock().await;
         reducer.apply(published.header(), &op).await
     }
 
@@ -159,7 +173,7 @@ impl Node {
             .await
             .remove(&topic.id());
         if let Some(open_topic) = closed {
-            open_topic.applying.abort();
+            open_topic.task.abort();
             open_topic.publisher.close().await?;
         }
         Ok(())
@@ -171,11 +185,13 @@ impl Node {
 async fn apply_operations<O: Op>(
     mut operations: StreamSubscription<O>,
     reducer: Arc<impl Reducer<O>>,
+    apply_lock: Arc<Mutex<()>>,
 ) {
     while let Some(event) = operations.next().await {
         let StreamEvent::Processed { operation, .. } = event else {
             continue;
         };
+        let _applying = apply_lock.lock().await;
         let header = operation.processed().header();
         match reducer.apply(header, operation.message()).await {
             Ok(()) => {
