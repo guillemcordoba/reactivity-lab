@@ -1,7 +1,11 @@
 <script lang="ts">
-	import { getProfilesStore } from '$lib/profiles/store.svelte';
+	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
 
-	const profilesStore = getProfilesStore();
+	import { setMyProfile } from '$lib/profiles/mutations';
+	import { myProfileQuery } from '$lib/profiles/queries';
+
+	const client = useQueryClient();
+	const myProfile = createQuery(() => myProfileQuery());
 
 	let draft = $state<string>();
 
@@ -10,13 +14,13 @@
 		if (draft === undefined) return;
 		const name = draft;
 		draft = undefined;
-		await profilesStore.setMyProfile({ name });
+		await setMyProfile(client, { name });
 	}
 </script>
 
-{#if profilesStore.myProfile === undefined}
+{#if myProfile.data === undefined}
 	<p>Loading…</p>
-{:else if profilesStore.myProfile === null || draft !== undefined}
+{:else if myProfile.data === null || draft !== undefined}
 	<form onsubmit={save}>
 		<input
 			data-testid="profile-name-input"
@@ -28,15 +32,15 @@
 			data-testid="save-profile"
 			disabled={draft === undefined || draft.length === 0}
 		>
-			{profilesStore.myProfile === null ? 'Create profile' : 'Save'}
+			{myProfile.data === null ? 'Create profile' : 'Save'}
 		</button>
 	</form>
 {:else}
 	<div>
-		<span data-testid="profile-name">{profilesStore.myProfile.name}</span>
+		<span data-testid="profile-name">{myProfile.data.name}</span>
 		<button
 			data-testid="edit-profile"
-			onclick={() => (draft = profilesStore.myProfile?.name)}
+			onclick={() => (draft = myProfile.data?.name)}
 		>
 			Edit
 		</button>

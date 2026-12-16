@@ -1,54 +1,50 @@
 <script lang="ts">
-	import type { ChatStore } from '$lib/chats/store.svelte';
+	import { createInfiniteQuery, useQueryClient } from '@tanstack/svelte-query';
+
+	import { createMessage } from '$lib/chats/mutations';
+	import { messagePagesQuery } from '$lib/chats/queries';
+	import type { ChatId } from '$lib/chats/types';
 
 	import MessageRow from './MessageRow.svelte';
 
-	let { chat }: { chat: ChatStore } = $props();
+	let { chatId }: { chatId: ChatId } = $props();
+	const client = useQueryClient();
+	const messages = createInfiniteQuery(() => messagePagesQuery(chatId));
 
 	let newMessageText = $state('');
-	let loadingOlder = $state(false);
 
-	async function createMessage(event: SubmitEvent) {
+	async function submitMessage(event: SubmitEvent) {
 		event.preventDefault();
 		const text = newMessageText;
 		newMessageText = '';
-		await chat.createMessage(text);
-	}
-
-	async function loadOlder() {
-		loadingOlder = true;
-		try {
-			await chat.loadOlder();
-		} finally {
-			loadingOlder = false;
-		}
+		await createMessage(client, chatId, text);
 	}
 </script>
 
-{#if chat.messages === undefined}
+{#if messages.data === undefined}
 	<p>Loading…</p>
 {:else}
-	{#if chat.hasOlder}
+	{#if messages.hasNextPage}
 		<button
 			data-testid="load-older"
-			disabled={loadingOlder}
-			onclick={loadOlder}
+			disabled={messages.isFetchingNextPage}
+			onclick={() => messages.fetchNextPage()}
 		>
 			Load older
 		</button>
 	{/if}
-	{#if chat.messages.length === 0}
+	{#if messages.data.length === 0}
 		<p data-testid="no-messages">No messages yet</p>
 	{:else}
 		<ul>
-			{#each chat.messages as message (message.id)}
-				<MessageRow {chat} {message} />
+			{#each messages.data as { id } (id)}
+				<MessageRow {chatId} messageId={id} />
 			{/each}
 		</ul>
 	{/if}
 {/if}
 
-<form onsubmit={createMessage}>
+<form onsubmit={submitMessage}>
 	<input
 		data-testid="new-message-text"
 		placeholder="Message"
