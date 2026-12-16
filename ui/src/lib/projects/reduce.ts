@@ -17,7 +17,7 @@ function without<T extends { id: string }>(items: T[], removedId: string): T[] {
 }
 
 /** Applying the same event twice changes nothing. */
-export function patchProjects(
+export function reduceProjects(
 	projects: ProjectSummary[],
 	event: ProjectsEvent,
 ): ProjectSummary[] {
@@ -27,7 +27,7 @@ export function patchProjects(
 }
 
 /** Applying the same event twice changes nothing. */
-export function patchTasks(tasks: Task[], event: ProjectEvent): Task[] {
+export function reduceTasks(tasks: Task[], event: ProjectEvent): Task[] {
 	return event.type === 'taskUpserted'
 		? upsert(tasks, event.task)
 		: without(tasks, event.taskId);

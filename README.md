@@ -121,7 +121,8 @@ ui/src/lib/profiles/
   store.svelte.ts   ProfilesStore, and its Svelte context
 ui/src/lib/projects/
   types.ts  commands.ts  store.svelte.ts
-  patch.ts          applies an event to a list: an upsert or a removal by id
+  reduce.ts         reducers: a list with one event applied, an upsert or a
+                    removal by id
 ```
 
 There are three stores, one per Rust handle, each a plain class:
@@ -150,12 +151,12 @@ patterns:
   the read again, and the payload is ignored. A write awaits the command
   and then a load.
 - **Patch** (TanStack Query's `setQueryData`): once loaded, each event is
-  applied to the held value with `patch.ts`, so applying it twice changes
+  reduced into the held value (`reduceTasks`), so applying it twice changes
   nothing. An event that arrives before the first load loads again. A write
   applies what its command returned, as the event it will become.
 
-Either way, when a write resolves, what it wrote is in the store. A load
-that started earlier never overwrites a newer one: `load()` keeps a counter.
+Either way, when a write resolves, what it wrote is in the store. `load()`
+runs one read at a time, and reads once more if asked during one.
 
 The frontend holds no versions, so on a patch branch a value a command
 returned, applied after a newer peer event for the same object, overwrites
@@ -169,7 +170,7 @@ Each live branch expresses the same three stores in its own library:
 | Branch | Pattern | A store's read |
 |---|---|---|
 | `runes-invalidate` | Invalidate | A `$state` field, loaded again on each event |
-| `runes-patch` | Patch | A `$state` field, patched on each event |
+| `runes-patch` | Patch | A `LiveQuery`: listens while read, reduces each event into its value; components `await` it under Svelte's experimental async |
 | `svelte-stores` | Patch | A `writable` store, updated on each event, read with `$store` |
 | `tanstack-db` | Patch | A TanStack DB `Collection` per read, queried in components with `useLiveQuery`: a load is a snapshot write, each event a sync write |
 | `solid-signals` | Patch | A Solid signal, set through its setter on each event, bridged into components |

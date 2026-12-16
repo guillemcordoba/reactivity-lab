@@ -1,7 +1,7 @@
 import { createContext } from 'svelte';
 
 import { projectCommands } from './commands';
-import { patchProjects, patchTasks } from './patch';
+import { reduceProjects, reduceTasks } from './reduce';
 import type {
 	ProjectId,
 	ProjectSummary,
@@ -53,7 +53,7 @@ export class ProjectsStore {
 	}
 
 	patch(event: ProjectsEvent) {
-		this.projects = patchProjects(this.projects ?? [], event);
+		this.projects = reduceProjects(this.projects ?? [], event);
 		this.#storeEach(this.projects);
 	}
 
@@ -105,18 +105,18 @@ export class ProjectStore {
 
 	async addTask(text: string): Promise<TaskId> {
 		const task = await projectCommands.addTask(this.id, text);
-		this.tasks = patchTasks(this.tasks ?? [], { type: 'taskUpserted', task });
+		this.tasks = reduceTasks(this.tasks ?? [], { type: 'taskUpserted', task });
 		return task.id;
 	}
 
 	async updateTask(taskId: TaskId, text: string) {
 		const task = await projectCommands.updateTask(this.id, taskId, text);
-		this.tasks = patchTasks(this.tasks ?? [], { type: 'taskUpserted', task });
+		this.tasks = reduceTasks(this.tasks ?? [], { type: 'taskUpserted', task });
 	}
 
 	async deleteTask(taskId: TaskId) {
 		const deleted = await projectCommands.deleteTask(this.id, taskId);
-		this.tasks = patchTasks(this.tasks ?? [], {
+		this.tasks = reduceTasks(this.tasks ?? [], {
 			type: 'taskRemoved',
 			projectId: this.id,
 			taskId: deleted,
