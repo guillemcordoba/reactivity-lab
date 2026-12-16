@@ -1,7 +1,11 @@
 <script lang="ts">
-	import type { ChatStore } from '$lib/chats/store.svelte';
+	import { useQueryClient } from '@tanstack/svelte-query';
 
-	let { chat, name }: { chat: ChatStore; name: string } = $props();
+	import { renameChat } from '$lib/chats/mutations';
+	import type { ChatId } from '$lib/chats/types';
+
+	let { chatId, name }: { chatId: ChatId; name: string } = $props();
+	const client = useQueryClient();
 
 	let draft = $state<string>();
 
@@ -10,7 +14,7 @@
 		if (draft === undefined) return;
 		const newName = draft;
 		draft = undefined;
-		await chat.rename(newName);
+		await renameChat(client, chatId, newName);
 	}
 </script>
 

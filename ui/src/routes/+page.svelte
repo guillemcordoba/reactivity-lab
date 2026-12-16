@@ -1,17 +1,19 @@
 <script lang="ts">
-	import { getChatsStore } from '$lib/chats/store.svelte';
+	import { createQuery } from '@tanstack/svelte-query';
+
+	import { chatsQuery } from '$lib/chats/queries';
 	import Chats from '$lib/components/Chats.svelte';
 	import MyProfile from '$lib/components/MyProfile.svelte';
 	import { count } from '$lib/count';
-	import { getProfilesStore } from '$lib/profiles/store.svelte';
+	import { myProfileQuery } from '$lib/profiles/queries';
 
-	const profilesStore = getProfilesStore();
-	const chatsStore = getChatsStore();
+	const myProfile = createQuery(() => myProfileQuery());
+	const chats = createQuery(() => chatsQuery());
 
-	// Combines two features here, in the page: their stores never meet.
+	// Combines two features here, in the page: their queries never meet.
 	const greeting = $derived(
-		profilesStore.myProfile && chatsStore.chats
-			? `${profilesStore.myProfile.name} · ${count(chatsStore.chats.length, 'chat')}`
+		myProfile.data && chats.data
+			? `${myProfile.data.name} · ${count(chats.data.length, 'chat')}`
 			: undefined,
 	);
 </script>

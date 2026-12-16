@@ -1,8 +1,11 @@
 <script lang="ts">
-	import type { ChatStore } from '$lib/chats/store.svelte';
-	import type { Message } from '$lib/chats/types';
+	import { useQueryClient } from '@tanstack/svelte-query';
 
-	let { chat, message }: { chat: ChatStore; message: Message } = $props();
+	import { deleteMessage, editMessage } from '$lib/chats/mutations';
+	import type { ChatId, Message } from '$lib/chats/types';
+
+	let { chatId, message }: { chatId: ChatId; message: Message } = $props();
+	const client = useQueryClient();
 
 	let draft = $state<string>();
 
@@ -11,7 +14,7 @@
 		if (draft === undefined) return;
 		const text = draft;
 		draft = undefined;
-		await chat.editMessage(message.id, text);
+		await editMessage(client, chatId, message.id, text);
 	}
 </script>
 
@@ -23,7 +26,7 @@
 		</button>
 		<button
 			data-testid="delete-message"
-			onclick={() => chat.deleteMessage(message.id)}
+			onclick={() => deleteMessage(client, chatId, message.id)}
 		>
 			Delete
 		</button>

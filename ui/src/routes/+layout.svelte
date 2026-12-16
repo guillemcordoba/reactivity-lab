@@ -1,17 +1,42 @@
 <script lang="ts">
-	import { ProfilesStore, setProfilesStore } from '$lib/profiles/store.svelte';
-	import { ChatsStore, setChatsStore } from '$lib/chats/store.svelte';
+	import { QueryClient, QueryClientProvider } from '@tanstack/svelte-query';
+	import { onDestroy } from 'svelte';
+
+	import { listenToProfileEvents } from '$lib/profiles/events';
+	import { listenToChatEvents } from '$lib/chats/events';
 
 	let { children } = $props();
 
-	// Each feature's store, created once for the app. A component reaches only
-	// the stores it uses, through their contexts.
-	setProfilesStore(new ProfilesStore());
-	setChatsStore(new ChatsStore());
+	// One client for the app: its cache is the only store. Its defaults are
+	// pinned so that nothing refetches on its own: only events and writes do.
+	const queryClient = new QueryClient({
+		defaultOptions: {
+			queries: {
+				// Data only changes through events and writes, which say so.
+				staleTime: Infinity,
+				// A failed read shows its error; it is not tried again silently.
+				retry: false,
+				// A desktop window regaining focus says nothing about the data.
+				refetchOnWindowFocus: false,
+				// Reads go over IPC, not the network: a reconnect changes nothing.
+				refetchOnReconnect: false,
+			},
+		},
+	});
+
+	// Each feature's events, wired into the cache once, for the app's life.
+	const unlistenProfiles = listenToProfileEvents(queryClient);
+	const unlistenChats = listenToChatEvents(queryClient);
+	onDestroy(() => {
+		unlistenProfiles();
+		unlistenChats();
+	});
 </script>
 
 <main>
-	{@render children()}
+	<QueryClientProvider client={queryClient}>
+		{@render children()}
+	</QueryClientProvider>
 </main>
 
 <style>

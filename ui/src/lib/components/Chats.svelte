@@ -1,28 +1,32 @@
 <script lang="ts">
-	import { getChatsStore } from '$lib/chats/store.svelte';
+	import { createQuery, useQueryClient } from '@tanstack/svelte-query';
+
+	import { createChat, joinChat } from '$lib/chats/mutations';
+	import { chatsByActivityQuery } from '$lib/chats/queries';
 	import type { ChatId } from '$lib/chats/types';
 
-	const chatsStore = getChatsStore();
+	const client = useQueryClient();
+	const chats = createQuery(() => chatsByActivityQuery());
 
 	let newChatName = $state('');
 	let chatIdToJoin = $state('');
 
-	async function createChat(event: SubmitEvent) {
+	async function submitChat(event: SubmitEvent) {
 		event.preventDefault();
 		const name = newChatName;
 		newChatName = '';
-		await chatsStore.createChat(name);
+		await createChat(client, name);
 	}
 
-	async function joinChat(event: SubmitEvent) {
+	async function submitJoin(event: SubmitEvent) {
 		event.preventDefault();
 		const chatId = chatIdToJoin as ChatId;
 		chatIdToJoin = '';
-		await chatsStore.joinChat(chatId);
+		await joinChat(client, chatId);
 	}
 </script>
 
-<form onsubmit={createChat}>
+<form onsubmit={submitChat}>
 	<input
 		data-testid="new-chat-name"
 		placeholder="New chat"
@@ -33,7 +37,7 @@
 	</button>
 </form>
 
-<form onsubmit={joinChat}>
+<form onsubmit={submitJoin}>
 	<input
 		data-testid="join-chat-id"
 		placeholder="Id of a chat to join"
@@ -44,13 +48,13 @@
 	</button>
 </form>
 
-{#if chatsStore.byActivity === undefined}
+{#if chats.data === undefined}
 	<p>Loading…</p>
-{:else if chatsStore.byActivity.length === 0}
+{:else if chats.data.length === 0}
 	<p data-testid="no-chats">No chats yet</p>
 {:else}
 	<ul>
-		{#each chatsStore.byActivity as chat (chat.id)}
+		{#each chats.data as chat (chat.id)}
 			<li>
 				<a data-testid="chat-link" href="/chats/{chat.id}">
 					{chat.name || 'Untitled'}
