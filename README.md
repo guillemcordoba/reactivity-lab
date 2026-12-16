@@ -142,10 +142,12 @@ a template: a `$state` created while a template runs is not tracked by it.
 A read is `undefined`
 until loaded.
 
-On a live branch, a store listens to its handle in its constructor and,
-once listening, loads, so no event falls in between. It listens for as
-long as it lives, whatever is on screen. Then each branch shows one of two
-patterns:
+On a live branch, a read listens to its handle and, once listening, loads,
+so no event falls in between. On `runes-invalidate`, `solid-signals` and
+`graphql` a store listens from its construction for as long as it lives,
+whatever is on screen; on `runes-patch`, `svelte-stores`, `tanstack-db` and
+the Signalium branches a read listens only while something reads it. Then
+each branch shows one of two patterns:
 
 - **Invalidate** (TanStack Query's `invalidateQueries`): any event loads
   the read again, and the payload is ignored. A write awaits the command
@@ -171,10 +173,11 @@ Each live branch expresses the same three stores in its own library:
 |---|---|---|
 | `runes-invalidate` | Invalidate | A `$state` field, loaded again on each event |
 | `runes-patch` | Patch | A `LiveQuery`: listens while read, reduces each event into its value; components `await` it under Svelte's experimental async |
-| `svelte-stores` | Patch | A `writable` store, updated on each event, read with `$store` |
+| `svelte-stores` | Patch | `loadAndListen`, a `readable` store that listens while subscribed and reduces each event in, read with `$store` |
 | `tanstack-db` | Patch | A TanStack DB `Collection` per read, queried in components with `useLiveQuery`: a load is a snapshot write, each event a sync write |
 | `solid-signals` | Patch | A Solid signal, set through its setter on each event, bridged into components |
-| `signalium` | Invalidate | A Signalium `signal`, set again by a load on each event, bridged into components |
+| `signalium-invalidate` | Invalidate | `loadAndListen`, a Signalium relay that listens while watched and loads again on each event; writes are Signalium `task`s; bridged into components |
+| `signalium-patch` | Patch | The same relay, reducing each event into its value |
 | `graphql` | Invalidate | A `$state` field set by a GraphQL query run through urql, run again on each event; types generated from an `async-graphql` schema |
 
 All of them are on `backend-task-per-topic`. Each frontend branch's
