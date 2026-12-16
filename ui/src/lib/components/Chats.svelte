@@ -3,6 +3,7 @@
 	import type { ChatId } from '$lib/chats/types';
 
 	const chatsStore = getChatsStore();
+	const chats = chatsStore.byActivity;
 
 	let newChatName = $state('');
 	let chatIdToJoin = $state('');
@@ -44,13 +45,13 @@
 	</button>
 </form>
 
-{#if chatsStore.byActivity === undefined}
+{#if $chats === undefined}
 	<p>Loading…</p>
-{:else if chatsStore.byActivity.length === 0}
+{:else if $chats.length === 0}
 	<p data-testid="no-chats">No chats yet</p>
 {:else}
 	<ul>
-		{#each chatsStore.byActivity as chat (chat.id)}
+		{#each $chats as chat (chat.id)}
 			<li>
 				<a data-testid="chat-link" href="/chats/{chat.id}">
 					{chat.name || 'Untitled'}

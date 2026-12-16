@@ -4,6 +4,9 @@
 	import MessageRow from './MessageRow.svelte';
 
 	let { chat }: { chat: ChatStore } = $props();
+	// A store's `$` subscription needs a top-level name.
+	const messageWindow = $derived(chat.window);
+	const messages = $derived(chat.messages);
 
 	let newMessageText = $state('');
 	let loadingOlder = $state(false);
@@ -25,10 +28,10 @@
 	}
 </script>
 
-{#if chat.messages === undefined}
+{#if $messages === undefined}
 	<p>Loading…</p>
 {:else}
-	{#if chat.hasOlder}
+	{#if $messageWindow && $messageWindow.from !== null}
 		<button
 			data-testid="load-older"
 			disabled={loadingOlder}
@@ -37,11 +40,11 @@
 			Load older
 		</button>
 	{/if}
-	{#if chat.messages.length === 0}
+	{#if $messages.length === 0}
 		<p data-testid="no-messages">No messages yet</p>
 	{:else}
 		<ul>
-			{#each chat.messages as message (message.id)}
+			{#each $messages as message (message.id)}
 				<MessageRow {chat} {message} />
 			{/each}
 		</ul>

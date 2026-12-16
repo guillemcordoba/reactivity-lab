@@ -7,11 +7,10 @@
 	import RenameChat from '$lib/components/RenameChat.svelte';
 
 	const chatsStore = getChatsStore();
+	const chats = chatsStore.chats;
 	const chatId = $derived(page.params.id as ChatId);
 	const chat = $derived(chatsStore.chat(chatId));
-	const summary = $derived(
-		chatsStore.chats?.find(summary => summary.id === chatId),
-	);
+	const summary = $derived($chats?.find(summary => summary.id === chatId));
 
 	async function leave() {
 		await chatsStore.leaveChat(chatId);
@@ -21,7 +20,7 @@
 
 <a data-testid="back" href="/">← Chats</a>
 
-{#if chatsStore.chats !== undefined && summary === undefined}
+{#if $chats !== undefined && summary === undefined}
 	<p data-testid="not-in-chat">You are not in this chat</p>
 {:else}
 	<h1 data-testid="chat-name">{summary?.name || 'Untitled'}</h1>

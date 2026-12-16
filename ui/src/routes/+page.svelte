@@ -5,13 +5,13 @@
 	import { count } from '$lib/count';
 	import { getProfilesStore } from '$lib/profiles/store.svelte';
 
-	const profilesStore = getProfilesStore();
-	const chatsStore = getChatsStore();
+	const myProfile = getProfilesStore().myProfile;
+	const chats = getChatsStore().chats;
 
 	// Combines two features here, in the page: their stores never meet.
 	const greeting = $derived(
-		profilesStore.myProfile && chatsStore.chats
-			? `${profilesStore.myProfile.name} · ${count(chatsStore.chats.length, 'chat')}`
+		$myProfile && $chats
+			? `${$myProfile.name} · ${count($chats.length, 'chat')}`
 			: undefined,
 	);
 </script>
