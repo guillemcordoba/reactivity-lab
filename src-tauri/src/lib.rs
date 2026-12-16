@@ -1,4 +1,5 @@
 mod commands;
+mod events;
 
 use std::path::PathBuf;
 
@@ -29,6 +30,7 @@ pub fn run() {
         .setup(|app| {
             let config = node_config(app)?;
             let node = tauri::async_runtime::block_on(Node::spawn(config))?;
+            events::forward_all_events(app.handle(), &node);
             app.manage(node);
             Ok(())
         })

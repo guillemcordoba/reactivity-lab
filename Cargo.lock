@@ -5185,6 +5185,7 @@ name = "reactivity-lab"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "futures",
  "projects-node",
  "serde",
  "serde_json",
@@ -5192,6 +5193,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-wdio-webdriver",
  "tokio",
+ "tokio-stream",
  "tracing",
  "tracing-subscriber",
 ]

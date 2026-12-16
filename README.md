@@ -100,6 +100,31 @@ the `Profile`, `create_project`, `join_project` and `rename_project` the
 `leave_project` and `delete_task` the id they removed. The handles' API is
 unchanged.
 
+`src-tauri/src/events.rs` forwards every handle's events to the webview as
+Tauri events, one name per handle: `profiles`, `projects` and
+`project:<id>`. The payload is one of the handle's events, or
+`{ "type": "missed" }` when the handle fell behind and dropped some. Tauri
+events go to every listener, so it forwards the events of every project
+this node is in, starting a forwarder when a project is joined and
+stopping it when the project is left. Each feature's `commands.ts` has a
+typed listener per handle (`listenToProfiles`, `listenToProjects`,
+`listenToProject(id)`), built on `ui/src/lib/events.ts`.
+
+Every live read starts the same way: `listen` to its handle, and only once
+that resolves, load the read with `invoke`, so no event falls in between.
+It stops listening when nothing reads it any more, and keeps only the
+latest load's result if two overlap. Then each branch shows one of two
+patterns:
+
+- **Invalidate** (TanStack Query's `invalidateQueries`): any event loads
+  the read again, and the payload is ignored. A write awaits the command
+  and then a load, so when it resolves, what it wrote is in the read.
+- **Patch** (TanStack Query's `setQueryData`): once loaded, each event is
+  applied to the held value, as an upsert or a removal by id, so applying
+  it twice changes nothing. A `missed` event, or one that arrives before
+  the first load, loads again. A write applies what its command returned,
+  as the event it will become, before resolving.
+
 Each feature is a folder in `ui/src/lib`, importable on its own:
 `profiles/` and `projects/` never import each other.
 
@@ -127,12 +152,12 @@ for the same project until this node leaves it, and the project page passes
 it down as a prop.
 
 A store never races its own state: when one of its writes resolves, what
-it wrote is already in the store's reads. The write applies what the
-command returned to the store's state before resolving, and the event that
-announces the same change a moment later applies it again, which changes
-nothing. The frontend holds no versions, so a returned value applied after
-a newer peer event for the same object overwrites it until that object's
-next event.
+it wrote is already in the store's reads. An invalidate store loads the read
+again before resolving. A patch store applies what the command returned,
+and the event that announces the same change a moment later applies it
+again, which changes nothing. The frontend holds no versions, so on a
+patch branch a returned value applied after a newer peer event for the
+same object overwrites it until that object's next event.
 
 What a read is depends on the branch: each exposes reads in its own
 library's native type, so the components differ per branch too. On this
@@ -141,20 +166,18 @@ fetched the first time it is read and never again. Only this node's own
 writes reach it, so the e2e spec is expected to fail here at the first
 step that needs a peer's change to show up by itself.
 
-| Branch | A store's read | Transport |
+| Branch | Pattern | A store's read |
 |---|---|---|
-| `runes-invalidate` | `InvalidatedQuery`, a runes class on `createSubscriber`, fetched again on each event | Tauri events saying what changed, then the frontend fetches again |
-| `runes-channel-diff` | `LiveValue` / `LiveCollection`, runes classes holding a `SvelteMap` | A `Channel` per reader: a snapshot, then each event |
-| `svelte-stores` | A Svelte store (the store contract), read with `$store` | `runes-channel-diff`'s channels |
-| `signalium-subscriptions` | A Signalium `ReactivePromise` (a relay), bridged into components with a watcher and `createSubscriber` | `tauri-plugin-subscriptions` (dash-chat's approach today) |
-| `tanstack-db` | A TanStack DB `Collection` the store owns, queried in components with `useLiveQuery`; optimistic writes | `runes-channel-diff`'s channels, with mutations through `invoke` |
-| `graphql` | `LiveQuery`, a runes class: a query, read again whenever its subscription fires; types generated from the schema | An `async-graphql` schema: a subscription per thing that changes, fired by each processed event, whose payload exposes `query: Query` |
-| `graphql-live` | An urql subscription store, read with `$store`; types generated from the schema | The same schema crate, with subscriptions that send their whole value after every event |
-| `solid-signals` | A Solid accessor: a writable memo over `from(subscribe)`, bridged into components with `createSubscriber` | `runes-channel-diff`'s channels |
+| `runes-invalidate` | Invalidate | `InvalidatedQuery`, a runes class on `createSubscriber` |
+| `runes-patch` | Patch | `LiveValue` / `LiveCollection`, runes classes holding a `SvelteMap` |
+| `svelte-stores` | Patch | A Svelte store (the store contract), read with `$store` |
+| `tanstack-db` | Patch | A TanStack DB `Collection` the store owns, queried in components with `useLiveQuery`: a load is a snapshot write, each event a sync write |
+| `solid-signals` | Patch | A Solid writable async memo, bridged into components with `createSubscriber`: a load re-runs it, each event goes through its setter |
+| `signalium` | Invalidate | A Signalium `ReactivePromise` (a relay that loads again), bridged into components with a watcher and `createSubscriber` |
+| `graphql` | Invalidate | A runes class over an urql query, run again on each event; types generated from an `async-graphql` schema |
 
-All of them are on `backend-task-per-topic`; `svelte-stores`, `tanstack-db`
-and `solid-signals` are stacked on `runes-channel-diff`. Each frontend
-branch's `NOTES-frontend.md` compares:
+All of them are on `backend-task-per-topic`. Each frontend branch's
+`NOTES-frontend.md` compares:
 
 - how much glue code it needs;
 - how loading and errors look;

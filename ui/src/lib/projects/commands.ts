@@ -1,8 +1,18 @@
 import { invoke } from '@tauri-apps/api/core';
 
-import type { ProjectId, ProjectSummary, Task, TaskId } from './types';
+import { type Missed, listenToHandle } from '$lib/events';
 
-/** The project commands in src-tauri/src/commands.rs, typed. */
+import type {
+	ProjectEvent,
+	ProjectId,
+	ProjectSummary,
+	ProjectsEvent,
+	Task,
+	TaskId,
+} from './types';
+
+/** The project commands in src-tauri/src/commands.rs, typed, and the events
+ * the backend forwards for the projects and project handles. */
 export const projectCommands = {
 	projects: () => invoke<ProjectSummary[]>('projects'),
 	createProject: (name: string) =>
@@ -21,4 +31,11 @@ export const projectCommands = {
 		invoke<Task>('update_task', { projectId, taskId, text }),
 	deleteTask: (projectId: ProjectId, taskId: TaskId) =>
 		invoke<TaskId>('delete_task', { projectId, taskId }),
+
+	listenToProjects: (handler: (event: ProjectsEvent | Missed) => void) =>
+		listenToHandle('projects', handler),
+	listenToProject: (
+		projectId: ProjectId,
+		handler: (event: ProjectEvent | Missed) => void,
+	) => listenToHandle(`project:${projectId}`, handler),
 };
