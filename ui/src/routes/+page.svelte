@@ -9,9 +9,11 @@
 	const chatsStore = getChatsStore();
 
 	// Combines two features here, in the page: their stores never meet.
+	const myProfile = $derived(await profilesStore.myProfile.value);
+	const chats = $derived(await chatsStore.chats.value);
 	const greeting = $derived(
-		profilesStore.myProfile && chatsStore.chats
-			? `${profilesStore.myProfile.name} · ${count(chatsStore.chats.length, 'chat')}`
+		myProfile
+			? `${myProfile.name} · ${count(chats.length, 'chat')}`
 			: undefined,
 	);
 </script>

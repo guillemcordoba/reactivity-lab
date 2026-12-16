@@ -10,7 +10,7 @@
 	const chatId = $derived(page.params.id as ChatId);
 	const chat = $derived(chatsStore.chat(chatId));
 	const summary = $derived(
-		chatsStore.chats?.find(summary => summary.id === chatId),
+		(await chatsStore.chats.value).find(summary => summary.id === chatId),
 	);
 
 	async function leave() {
@@ -21,7 +21,7 @@
 
 <a data-testid="back" href="/">← Chats</a>
 
-{#if chatsStore.chats !== undefined && summary === undefined}
+{#if summary === undefined}
 	<p data-testid="not-in-chat">You are not in this chat</p>
 {:else}
 	<h1 data-testid="chat-name">{summary?.name || 'Untitled'}</h1>

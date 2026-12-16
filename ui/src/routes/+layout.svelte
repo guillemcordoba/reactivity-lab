@@ -11,7 +11,17 @@
 </script>
 
 <main>
-	{@render children()}
+	<!-- One boundary for the whole app: its pending snippet shows until the
+	     first reads resolve, its failed snippet if one throws. -->
+	<svelte:boundary>
+		{@render children()}
+		{#snippet pending()}
+			<p>Loading…</p>
+		{/snippet}
+		{#snippet failed(error)}
+			<p role="alert">{String(error)}</p>
+		{/snippet}
+	</svelte:boundary>
 </main>
 
 <style>

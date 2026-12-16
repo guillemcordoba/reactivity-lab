@@ -4,6 +4,8 @@
 	import MessageRow from './MessageRow.svelte';
 
 	let { chat }: { chat: ChatStore } = $props();
+	const messageWindow = $derived(await chat.window.value);
+	const messages = $derived(await chat.messages);
 
 	let newMessageText = $state('');
 	let loadingOlder = $state(false);
@@ -25,27 +27,19 @@
 	}
 </script>
 
-{#if chat.messages === undefined}
-	<p>Loading…</p>
+{#if messageWindow.from !== null}
+	<button data-testid="load-older" disabled={loadingOlder} onclick={loadOlder}>
+		Load older
+	</button>
+{/if}
+{#if messages.length === 0}
+	<p data-testid="no-messages">No messages yet</p>
 {:else}
-	{#if chat.hasOlder}
-		<button
-			data-testid="load-older"
-			disabled={loadingOlder}
-			onclick={loadOlder}
-		>
-			Load older
-		</button>
-	{/if}
-	{#if chat.messages.length === 0}
-		<p data-testid="no-messages">No messages yet</p>
-	{:else}
-		<ul>
-			{#each chat.messages as message (message.id)}
-				<MessageRow {chat} {message} />
-			{/each}
-		</ul>
-	{/if}
+	<ul>
+		{#each messages as message (message.id)}
+			<MessageRow {chat} {message} />
+		{/each}
+	</ul>
 {/if}
 
 <form onsubmit={createMessage}>
