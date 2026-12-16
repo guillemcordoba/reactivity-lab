@@ -145,7 +145,7 @@ until loaded.
 On a live branch, a read listens to its handle and, once listening, loads,
 so no event falls in between. On `runes-invalidate`, `solid-signals` and
 `graphql` a store listens from its construction for as long as it lives,
-whatever is on screen; on `runes-patch`, `svelte-stores`, `tanstack-db` and
+whatever is on screen; on `runes-patch`, `svelte-stores`, both `tanstack-db` and
 the Signalium branches a read listens only while something reads it. Then
 each branch shows one of two patterns:
 
@@ -174,15 +174,17 @@ Each live branch expresses the same three stores in its own library:
 | `runes-invalidate` | Invalidate | A `$state` field, loaded again on each event |
 | `runes-patch` | Patch | A `LiveQuery`: listens while read, reduces each event into its value; components `await` it under Svelte's experimental async |
 | `svelte-stores` | Patch | `loadAndListen`, a `readable` store that listens while subscribed and reduces each event in, read with `$store` |
-| `tanstack-db` | Patch | A TanStack DB `Collection` per read, queried in components with `useLiveQuery`: a load is a snapshot write, each event a sync write |
+| `tanstack-db` | Patch | TanStack DB, normalized: one collection per entity type (profiles, projects, every task), each event a sync write; lists and counts are live queries |
+| `tanstack-db-invalidate` | Fine-grained invalidate | The same collections and queries; a project's event carries only a task id, and that one task is read again |
 | `solid-signals` | Patch | A Solid signal, set through its setter on each event, bridged into components |
 | `signalium-invalidate` | Invalidate | `loadAndListen`, a Signalium relay that listens while watched and loads again on each event; writes are Signalium `task`s; bridged into components |
 | `signalium-patch` | Patch | The same relay, reducing each event into its value |
 | `graphql` | Invalidate | A `$state` field set by a GraphQL query run through urql, run again on each event; types generated from an `async-graphql` schema |
 
-All of them are on `backend-task-per-topic`. Each frontend branch's
-`NOTES-frontend.md` says which pattern it shows, how it expresses derived
-state, and what is awkward.
+All of them are on `backend-task-per-topic` (`signalium-patch` on
+`signalium-invalidate`, `tanstack-db-invalidate` on `tanstack-db`). Each
+frontend branch's `NOTES-frontend.md` says which pattern it shows, how it
+expresses derived state, and what is awkward.
 
 ## Running
 
