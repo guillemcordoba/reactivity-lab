@@ -141,18 +141,20 @@ fetched the first time it is read and never again. Only this node's own
 writes reach it, so the e2e spec is expected to fail here at the first
 step that needs a peer's change to show up by itself.
 
-| Branch | Frontend | Transport |
+| Branch | A store's read | Transport |
 |---|---|---|
-| `runes-invalidate` | Runes class with `createSubscriber` | Tauri events saying what changed, then the frontend fetches again |
-| `runes-channel-diff` | Runes with `SvelteMap` | A `Channel` per reader: a snapshot, then each event |
-| `svelte-stores` | `readable` stores whose start/stop opens and closes the subscription | `runes-channel-diff`'s channels |
-| `signalium-subscriptions` | Signalium relays bridged with `createSubscriber` | `tauri-plugin-subscriptions` (dash-chat's approach today) |
-| `tanstack-db` | A TanStack DB collection per read, `useLiveQuery`, optimistic writes | `runes-channel-diff`'s channels, with mutations through `invoke` |
-| `graphql` | urql with types generated from the schema: each read is a query, read again whenever its subscription fires | An `async-graphql` schema: a subscription per thing that changes, fired by each processed event, whose payload exposes `query: Query` |
-| `graphql-live` | urql subscription stores read with `fromStore`, types generated from the schema | The same schema crate, with subscriptions that send their whole value after every event |
+| `runes-invalidate` | `InvalidatedQuery`, a runes class on `createSubscriber`, fetched again on each event | Tauri events saying what changed, then the frontend fetches again |
+| `runes-channel-diff` | `LiveValue` / `LiveCollection`, runes classes holding a `SvelteMap` | A `Channel` per reader: a snapshot, then each event |
+| `svelte-stores` | A Svelte store (the store contract), read with `$store` | `runes-channel-diff`'s channels |
+| `signalium-subscriptions` | A Signalium `ReactivePromise` (a relay), bridged into components with a watcher and `createSubscriber` | `tauri-plugin-subscriptions` (dash-chat's approach today) |
+| `tanstack-db` | A TanStack DB `Collection` the store owns, queried in components with `useLiveQuery`; optimistic writes | `runes-channel-diff`'s channels, with mutations through `invoke` |
+| `graphql` | `LiveQuery`, a runes class: a query, read again whenever its subscription fires; types generated from the schema | An `async-graphql` schema: a subscription per thing that changes, fired by each processed event, whose payload exposes `query: Query` |
+| `graphql-live` | An urql subscription store, read with `$store`; types generated from the schema | The same schema crate, with subscriptions that send their whole value after every event |
+| `solid-signals` | A Solid accessor: a writable memo over `from(subscribe)`, bridged into components with `createSubscriber` | `runes-channel-diff`'s channels |
 
-All of them are on `backend-task-per-topic`. Each frontend branch's
-`NOTES-frontend.md` compares:
+All of them are on `backend-task-per-topic`; `svelte-stores`, `tanstack-db`
+and `solid-signals` are stacked on `runes-channel-diff`. Each frontend
+branch's `NOTES-frontend.md` compares:
 
 - how much glue code it needs;
 - how loading and errors look;
