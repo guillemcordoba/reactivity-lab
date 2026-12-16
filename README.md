@@ -110,7 +110,8 @@ itself.
 | `svelte-stores` | `readable` stores whose start/stop opens and closes the subscription | `runes-channel-diff`'s channels |
 | `signalium-subscriptions` | Signalium relays bridged with `createSubscriber` | `tauri-plugin-subscriptions` (dash-chat's approach today) |
 | `tanstack-db` | A TanStack DB collection per read, `useLiveQuery`, optimistic writes | `runes-channel-diff`'s channels, with mutations through `invoke` |
-| `graphql` | urql subscription stores read with `fromStore`, types generated from the schema | An `async-graphql` schema over two Tauri commands and a channel |
+| `graphql` | urql with types generated from the schema: each read is a query, read again whenever its subscription fires | An `async-graphql` schema: a subscription per thing that changes, fired by each processed event, whose payload exposes `query: Query` |
+| `graphql-live` | urql subscription stores read with `fromStore`, types generated from the schema | The same schema crate, with subscriptions that send their whole value after every event |
 
 All of them are on `backend-task-per-topic`. Each frontend branch's
 `NOTES-frontend.md` compares:
