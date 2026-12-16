@@ -183,11 +183,11 @@ seeing the name of a chat he joined).
 | Branch | Pattern | A store's read |
 |---|---|---|
 | `runes-invalidate` | Invalidate | A `$state` field; any event reloads the whole window in one read |
-| `runes-patch` | Patch | A `LiveQuery`: listens while read, reduces each event into its value; components `await` it under Svelte's experimental async |
+| `runes-patch` | Patch | A `LiveQuery`: listens while read, reduces each event into its value (the newest page and the older pages loaded); components `await` it under Svelte's experimental async |
 | `svelte-stores` | Patch | `loadAndListen`, a `readable` store that listens while subscribed and reduces each event in, read with `$store` |
-| `tanstack-query-invalidate` | Fine-grained invalidate | TanStack Query, no stores: pages of message ids, a query per message; a new message is patched into the newest page, an edit or delete invalidates only its message |
-| `tanstack-query-patch` | Patch | TanStack Query's infinite query; each event is reduced into its pages with `setQueryData` |
-| `signalium-invalidate` | Invalidate | `loadAndListen`, a Signalium relay that listens while watched and loads again on each event; writes are Signalium `task`s; bridged into components |
+| `tanstack-query-invalidate` | Patch pages, invalidate entities | TanStack Query, no stores: an infinite query of pages of message ids, and a query per message keyed apart (`['messages', id]`); a created or deleted message is patched into the pages, an edit invalidates only its message |
+| `tanstack-query-patch` | Patch | TanStack Query, no stores: an infinite query of pages of messages; each event is reduced into its pages with `setQueryData`, never invalidating them (that would read every loaded page again) |
+| `signalium-invalidate` | Invalidate | `loadAndListen`, a Signalium relay that listens while watched and reloads the whole window on each event; writes are Signalium `task`s; bridged into components |
 | `signalium-patch` | Patch | The same relay, reducing each event into its value |
 
 All of them are on `backend-task-per-topic` (`signalium-patch` on
