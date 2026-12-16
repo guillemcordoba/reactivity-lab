@@ -26,7 +26,7 @@
 {:else if messages.current === undefined}
 	<p>Loading…</p>
 {:else}
-	{#if messageWindow.current?.hasOlder}
+	{#if messageWindow.current && messageWindow.current.from !== null}
 		<button
 			data-testid="load-older"
 			disabled={loadingOlder.current}

@@ -31,6 +31,12 @@ export function loadAndListen<T, Event>(
 		return loading.then(() => {});
 	};
 
+	/** Sets the value to `change` applied to it, once loaded and while
+	 * watched; otherwise nothing: the next load reads it whole. */
+	const update = (change: (value: T) => T) => {
+		if (state?.value !== undefined) state.value = change(state.value);
+	};
+
 	/** Reduces an event into the value once loaded; before that, or without
 	 * `reduce`, loads again. */
 	const apply = (event: Event) => {
@@ -51,5 +57,9 @@ export function loadAndListen<T, Event>(
 			};
 		}),
 	);
-	return Object.assign(read as () => ReactivePromise<T>, { apply, reload });
+	return Object.assign(read as () => ReactivePromise<T>, {
+		apply,
+		reload,
+		update,
+	});
 }

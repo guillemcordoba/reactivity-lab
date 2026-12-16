@@ -12,12 +12,13 @@ export class ProfilesStore {
 	readonly myProfile = loadAndListen<Profile | null, ProfileEvent>({
 		load: profileCommands.myProfile,
 		listen: profileCommands.listenToProfiles,
+		reduce: (_profile, event) => event.profile,
 	});
 
 	readonly setMyProfile = task(
 		async (profile: Profile) => {
-			await profileCommands.setMyProfile(profile);
-			await this.myProfile.reload();
+			const written = await profileCommands.setMyProfile(profile);
+			this.myProfile.apply({ type: 'profileSet', profile: written });
 		},
 		{ throwIfRunning: true },
 	);
