@@ -2,8 +2,6 @@
 	import { useLiveQuery } from '@tanstack/svelte-db';
 
 	import { count } from '$lib/count';
-
-	import TaskCount from './TaskCount.svelte';
 	import { getProjectsStore } from '$lib/projects/store.svelte';
 	import type { ProjectId } from '$lib/projects/types';
 
@@ -12,24 +10,17 @@
 	const projects = $derived(
 		projectsQuery.isReady ? projectsQuery.data : undefined,
 	);
-	// One query over every listed project's tasks, built again when the list
-	// changes; none while there are no projects.
-	const allTasks = useLiveQuery(
-		q =>
-			projects?.length
-				? projectsStore.allTasks(
-						q,
-						projects.map(project => project.id),
-					)
-				: undefined,
-		[() => projects],
+	// Every count is a query over the one tasks collection: per project from
+	// the store's grouped count, the total from the collection itself.
+	const countsQuery = useLiveQuery(projectsStore.taskCounts);
+	const counts = $derived(
+		countsQuery.isReady
+			? new Map(countsQuery.data.map(row => [row.projectId, row.count]))
+			: undefined,
 	);
+	const tasksQuery = useLiveQuery(projectsStore.tasks);
 	const totalTasks = $derived(
-		projects?.length === 0
-			? 0
-			: allTasks.isReady
-				? allTasks.data.length
-				: undefined,
+		tasksQuery.isReady ? tasksQuery.data.length : undefined,
 	);
 
 	let newProjectName = $state('');
@@ -83,7 +74,11 @@
 				<a data-testid="project-link" href="/projects/{project.id}">
 					{project.name || 'Untitled'}
 				</a>
-				<TaskCount project={projectsStore.project(project.id)} />
+				<span data-testid="project-row-task-count">
+					{counts === undefined
+						? '…'
+						: count(counts.get(project.id) ?? 0, 'task')}
+				</span>
 			</li>
 		{/each}
 	</ul>

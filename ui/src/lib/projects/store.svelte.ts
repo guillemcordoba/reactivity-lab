@@ -1,25 +1,22 @@
 import {
-	type InitialQueryBuilder,
 	count,
 	createCollection,
 	createLiveQueryCollection,
+	eq,
 } from '@tanstack/svelte-db';
 import { createContext } from 'svelte';
 
 import { tauriCollectionOptions } from '$lib/tauri-collection';
 
 import { projectCommands } from './commands';
-import type {
-	ProjectEvent,
-	ProjectId,
-	ProjectSummary,
-	ProjectsEvent,
-	Task,
-	TaskId,
-} from './types';
+import { tasksCollectionOptions } from './tasks-collection';
+import type { ProjectId, ProjectSummary, ProjectsEvent, TaskId } from './types';
 
-/** The projects this node is in. Mirrors the node's project methods. */
+/** The projects this node is in. Mirrors the node's project methods. Holds
+ * one collection per entity type: every list and count is a query over
+ * them. */
 export class ProjectsStore {
+	/** Every project this node is in, by id. */
 	readonly projects = createCollection(
 		tauriCollectionOptions<ProjectSummary, ProjectsEvent>({
 			id: 'projects',
@@ -31,6 +28,18 @@ export class ProjectsStore {
 					? { type: 'upsert', value: event.project }
 					: { type: 'delete', key: event.projectId },
 		}),
+	);
+	/** Every task of every project this node is in, by id. */
+	readonly tasks = createCollection(tasksCollectionOptions());
+	/** One row per project with tasks: its id and how many it has. */
+	readonly taskCounts = createLiveQueryCollection(q =>
+		q
+			.from({ task: this.tasks })
+			.groupBy(({ task }) => task.projectId)
+			.select(({ task }) => ({
+				projectId: task.projectId,
+				count: count(task.id),
+			})),
 	);
 	#stores = new Map<ProjectId, ProjectStore>();
 
@@ -44,66 +53,50 @@ export class ProjectsStore {
 		return store;
 	}
 
-	/** Every task across the projects listed now, for counting: a union of
-	 * each project's tasks collection. The set of collections changes with
-	 * the list, so a component runs this again whenever the list changes. */
-	allTasks(q: InitialQueryBuilder, projectIds: ProjectId[]) {
-		const sources = Object.fromEntries(
-			projectIds.map((id, index) => [
-				`project${index}`,
-				this.project(id).tasks,
-			]),
-		);
-		return q.unionAll(sources);
-	}
-
 	async createProject(name: string): Promise<ProjectId> {
 		const project = await projectCommands.createProject(name);
 		this.projects.utils.apply({ type: 'upsert', value: project });
+		await this.tasks.utils.follow(project.id);
 		return project.id;
 	}
 
 	async joinProject(projectId: ProjectId) {
 		const project = await projectCommands.joinProject(projectId);
 		this.projects.utils.apply({ type: 'upsert', value: project });
+		await this.tasks.utils.follow(project.id);
 	}
 
 	async leaveProject(projectId: ProjectId) {
 		const left = await projectCommands.leaveProject(projectId);
 		this.projects.utils.apply({ type: 'delete', key: left });
+		this.tasks.utils.unfollow(left);
 		this.#stores.delete(left);
 	}
 }
 
-/** One project this node is in. Mirrors `ProjectHandle`. */
+/** One project this node is in. Mirrors `ProjectHandle`: its queries over
+ * the shared collections, and its commands. */
 export class ProjectStore {
 	readonly id: ProjectId;
+	/** This project's tasks: a query, not a collection of its own. */
 	readonly tasks;
-	/** A live query with one row holding the count, or none while there are
-	 * no tasks: aggregates need a `groupBy`. */
+	/** One row with the count, or none while the project has no tasks. */
 	readonly taskCount;
 	#projects: ProjectsStore;
 
 	constructor(id: ProjectId, projects: ProjectsStore) {
 		this.id = id;
 		this.#projects = projects;
-		this.tasks = createCollection(
-			tauriCollectionOptions<Task, ProjectEvent>({
-				id: `tasks:${id}`,
-				getKey: task => task.id,
-				load: () => projectCommands.tasks(id),
-				listen: on => projectCommands.listenToProject(id, on),
-				changeOf: event =>
-					event.type === 'taskUpserted'
-						? { type: 'upsert', value: event.task }
-						: { type: 'delete', key: event.taskId },
-			}),
+		this.tasks = createLiveQueryCollection(q =>
+			q
+				.from({ task: projects.tasks })
+				.where(({ task }) => eq(task.projectId, id))
+				.orderBy(({ task }) => task.order),
 		);
 		this.taskCount = createLiveQueryCollection(q =>
 			q
-				.from({ task: this.tasks })
-				.groupBy(({ task }) => task.projectId)
-				.select(({ task }) => ({ count: count(task.id) })),
+				.from({ counts: projects.taskCounts })
+				.where(({ counts }) => eq(counts.projectId, id)),
 		);
 	}
 
@@ -114,18 +107,22 @@ export class ProjectStore {
 
 	async addTask(text: string): Promise<TaskId> {
 		const task = await projectCommands.addTask(this.id, text);
-		this.tasks.utils.apply({ type: 'upsert', value: task });
+		this.#projects.tasks.utils.apply({ type: 'taskUpserted', task });
 		return task.id;
 	}
 
 	async updateTask(taskId: TaskId, text: string) {
 		const task = await projectCommands.updateTask(this.id, taskId, text);
-		this.tasks.utils.apply({ type: 'upsert', value: task });
+		this.#projects.tasks.utils.apply({ type: 'taskUpserted', task });
 	}
 
 	async deleteTask(taskId: TaskId) {
 		const deleted = await projectCommands.deleteTask(this.id, taskId);
-		this.tasks.utils.apply({ type: 'delete', key: deleted });
+		this.#projects.tasks.utils.apply({
+			type: 'taskRemoved',
+			projectId: this.id,
+			taskId: deleted,
+		});
 	}
 }
 
