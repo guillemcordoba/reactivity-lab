@@ -181,12 +181,16 @@ export async function goBack(browser: WebdriverIO.Browser) {
 	await click(browser, 'back');
 }
 
+/** Waits for the message to show before returning, as a person would before
+ * sending the next: two create commands in flight at once run side by side
+ * in the backend, and the later one can be timestamped first. */
 export async function createMessage(
 	browser: WebdriverIO.Browser,
 	text: string,
 ) {
 	await fill(browser, 'new-message-text', text);
 	await click(browser, 'create-message');
+	await expectNewestMessages(browser, [text]);
 }
 
 export async function editMessage(
