@@ -203,3 +203,28 @@ export async function expectTasks(
 	}
 	await waitForTexts(browser, 'task-text', tasks);
 }
+
+/** The count in the open project's header. */
+export async function expectTaskCount(
+	browser: WebdriverIO.Browser,
+	text: string,
+) {
+	await waitForTexts(browser, 'project-task-count', [text]);
+}
+
+/** Each project row's task count, in list order, and the total under it. */
+export async function expectProjectTaskCounts(
+	browser: WebdriverIO.Browser,
+	counts: string[],
+	total: string,
+) {
+	await waitForTexts(browser, 'project-row-task-count', counts);
+	await waitForTexts(browser, 'projects-total', [total]);
+}
+
+export async function expectGreeting(
+	browser: WebdriverIO.Browser,
+	text: string,
+) {
+	await waitForTexts(browser, 'greeting', [text]);
+}

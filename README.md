@@ -205,3 +205,15 @@ network of their own:
 4. Each side's edits must show up on the other without any interaction.
 5. Alice restarts and still has her profile, projects and tasks.
 6. Alice leaves the project, and Bob still has it.
+
+Along the way it checks three derived values, which every branch expresses
+with its own derived primitive:
+
+- **In a store:** the open project's task count (`ProjectStore.taskCount`).
+- **Across a changing set of stores:** each project row's task count and
+  the total under the list (`ProjectsStore.totalTasks`, over every project
+  this node is in). After the restart, a task Bob adds to a project Alice
+  has not opened must update both.
+- **Across features, in a component:** the home page's greeting, "Alice B ·
+  2 projects", combines the profiles and projects stores in the page, so
+  the stores stay apart.

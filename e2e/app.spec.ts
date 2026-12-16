@@ -38,6 +38,12 @@ describe('profile, projects and tasks', () => {
 		await ui.expectProjects(alice.browser, ['Groceries']);
 		await ui.createProject(alice.browser, 'Chores');
 		await ui.expectProjects(alice.browser, ['Groceries', 'Chores']);
+		await ui.expectProjectTaskCounts(
+			alice.browser,
+			['0 tasks', '0 tasks'],
+			'0 tasks across 2 projects',
+		);
+		await ui.expectGreeting(alice.browser, 'Alice B · 2 projects');
 	});
 
 	it('creates, edits and deletes tasks in a project', async () => {
@@ -48,12 +54,14 @@ describe('profile, projects and tasks', () => {
 		await ui.addTask(alice.browser, 'Eggs');
 		await ui.addTask(alice.browser, 'Bread');
 		await ui.expectTasks(alice.browser, ['Milk', 'Eggs', 'Bread']);
+		await ui.expectTaskCount(alice.browser, '3 tasks');
 
 		await ui.editTask(alice.browser, 'Milk', 'Oat milk');
 		await ui.expectTasks(alice.browser, ['Oat milk', 'Eggs', 'Bread']);
 
 		await ui.deleteTask(alice.browser, 'Eggs');
 		await ui.expectTasks(alice.browser, ['Oat milk', 'Bread']);
+		await ui.expectTaskCount(alice.browser, '2 tasks');
 	});
 
 	it('keeps each project to its own tasks', async () => {
@@ -62,8 +70,14 @@ describe('profile, projects and tasks', () => {
 		await ui.expectTasks(alice.browser, []);
 		await ui.addTask(alice.browser, 'Laundry');
 		await ui.expectTasks(alice.browser, ['Laundry']);
+		await ui.expectTaskCount(alice.browser, '1 task');
 
 		await ui.goBack(alice.browser);
+		await ui.expectProjectTaskCounts(
+			alice.browser,
+			['2 tasks', '1 task'],
+			'3 tasks across 2 projects',
+		);
 		await ui.openProject(alice.browser, 'Groceries');
 		await ui.expectTasks(alice.browser, ['Oat milk', 'Bread']);
 	});
@@ -95,16 +109,32 @@ describe('profile, projects and tasks', () => {
 		alice = await launch('alice', aliceDir, 4445);
 		await ui.expectProfile(alice.browser, 'Alice B');
 		await ui.expectProjects(alice.browser, ['Weekly groceries', 'Chores']);
-		await ui.openProject(alice.browser, 'Weekly groceries');
-		await ui.expectTasks(alice.browser, ['Rye bread', 'Coffee']);
+		await ui.expectProjectTaskCounts(
+			alice.browser,
+			['2 tasks', '1 task'],
+			'3 tasks across 2 projects',
+		);
 
+		// A peer's task in a project Alice has not opened since the restart.
 		await ui.addTask(bob.browser, 'Tea');
+		await ui.expectProjectTaskCounts(
+			alice.browser,
+			['3 tasks', '1 task'],
+			'4 tasks across 2 projects',
+		);
+		await ui.openProject(alice.browser, 'Weekly groceries');
 		await ui.expectTasks(alice.browser, ['Rye bread', 'Coffee', 'Tea']);
 	});
 
 	it('leaves a project without taking it from the peer', async () => {
 		await ui.leaveProject(alice.browser);
 		await ui.expectProjects(alice.browser, ['Chores']);
+		await ui.expectProjectTaskCounts(
+			alice.browser,
+			['1 task'],
+			'1 task across 1 project',
+		);
+		await ui.expectGreeting(alice.browser, 'Alice B · 1 project');
 
 		await ui.goBack(bob.browser);
 		await ui.expectProjects(bob.browser, ['Weekly groceries']);

@@ -17,18 +17,40 @@ function without<T extends { id: string }>(items: T[], removedId: string): T[] {
 
 export function createProjectsStore(): ProjectsStore {
 	const projects = new FetchedOnce(projectCommands.projects);
-	const projectStores = new Map<ProjectId, ProjectStore>();
+	const projectStores = new Map<
+		ProjectId,
+		{ store: ProjectStore; destroy: () => void }
+	>();
+
+	function project(projectId: ProjectId) {
+		let entry = projectStores.get(projectId);
+		if (entry === undefined) {
+			// A `$derived` stops updating once the effect it was created in is
+			// destroyed, and this is first called from whatever template or
+			// derived reads it. A root of its own keeps the store's deriveds
+			// alive until this node leaves the project.
+			let store!: ProjectStore;
+			const destroy = $effect.root(() => {
+				store = createProjectStore(projectId, projects);
+			});
+			entry = { store, destroy };
+			projectStores.set(projectId, entry);
+		}
+		return entry.store;
+	}
+
+	const totalTasks = $derived.by(() => {
+		const counts = projects.current?.map(({ id }) => project(id).taskCount);
+		if (counts === undefined || counts.includes(undefined)) return undefined;
+		return counts.reduce<number>((total, count) => total + count!, 0);
+	});
 
 	return {
 		projects,
-		project(projectId) {
-			let project = projectStores.get(projectId);
-			if (project === undefined) {
-				project = createProjectStore(projectId, projects);
-				projectStores.set(projectId, project);
-			}
-			return project;
+		get totalTasks() {
+			return totalTasks;
 		},
+		project,
 		async createProject(name) {
 			const project = await projectCommands.createProject(name);
 			projects.update(all => upsert(all, project));
@@ -41,6 +63,7 @@ export function createProjectsStore(): ProjectsStore {
 		async leaveProject(projectId) {
 			const left = await projectCommands.leaveProject(projectId);
 			projects.update(all => without(all, left));
+			projectStores.get(left)?.destroy();
 			projectStores.delete(left);
 		},
 	};
@@ -51,9 +74,13 @@ function createProjectStore(
 	projects: FetchedOnce<ProjectSummary[]>,
 ): ProjectStore {
 	const tasks = new FetchedOnce(() => projectCommands.tasks(id));
+	const taskCount = $derived(tasks.current?.length);
 	return {
 		id,
 		tasks,
+		get taskCount() {
+			return taskCount;
+		},
 		async rename(name) {
 			const project = await projectCommands.renameProject(id, name);
 			projects.update(all => upsert(all, project));

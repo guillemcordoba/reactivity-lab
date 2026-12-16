@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { count } from '$lib/count';
 	import { getProjectsStore } from '$lib/projects/store';
 	import type { ProjectId } from '$lib/projects/types';
 
@@ -54,11 +55,23 @@
 {:else}
 	<ul>
 		{#each projects.current as project (project.id)}
+			{@const taskCount = projectsStore.project(project.id).taskCount}
 			<li>
 				<a data-testid="project-link" href="/projects/{project.id}">
 					{project.name || 'Untitled'}
 				</a>
+				<span data-testid="project-row-task-count">
+					{taskCount === undefined ? '…' : count(taskCount, 'task')}
+				</span>
 			</li>
 		{/each}
 	</ul>
+	{#if projectsStore.totalTasks !== undefined}
+		<p data-testid="projects-total">
+			{count(projectsStore.totalTasks, 'task')} across {count(
+				projects.current.length,
+				'project',
+			)}
+		</p>
+	{/if}
 {/if}
