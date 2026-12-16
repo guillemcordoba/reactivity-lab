@@ -143,11 +143,12 @@ A read is `undefined`
 until loaded.
 
 On a live branch, a read listens to its handle and, once listening, loads,
-so no event falls in between. On `runes-invalidate`, `solid-signals` and
-`graphql` a store listens from its construction for as long as it lives,
-whatever is on screen; on `runes-patch`, `svelte-stores`, both `tanstack-db` and
-the Signalium branches a read listens only while something reads it. Then
-each branch shows one of two patterns:
+so no event falls in between. On `runes-invalidate`, `solid-signals`,
+`graphql` and both `tanstack-query` branches a store listens from its
+construction for as long as it lives, whatever is on screen; on
+`runes-patch`, `svelte-stores`, both `tanstack-db` branches and the
+Signalium ones a read listens only while something reads it. Then each
+branch shows one of two patterns:
 
 - **Invalidate** (TanStack Query's `invalidateQueries`): any event loads
   the read again, and the payload is ignored. A write awaits the command
@@ -176,6 +177,8 @@ Each live branch expresses the same three stores in its own library:
 | `svelte-stores` | Patch | `loadAndListen`, a `readable` store that listens while subscribed and reduces each event in, read with `$store` |
 | `tanstack-db` | Patch | TanStack DB, normalized: one collection per entity type (profiles, projects, every task), each event a sync write; lists and counts are live queries |
 | `tanstack-db-invalidate` | Fine-grained invalidate | The same collections and queries; a project's event carries only a task id, and that one task is read again |
+| `tanstack-query-invalidate` | Invalidate | TanStack Query: each read a cached query by key; an event calls `invalidateQueries`. Caches whole results, unlike TanStack DB's normalized rows |
+| `tanstack-query-patch` | Patch | The same queries; an event is reduced into the cached result with `setQueryData` |
 | `solid-signals` | Patch | A Solid signal, set through its setter on each event, bridged into components |
 | `signalium-invalidate` | Invalidate | `loadAndListen`, a Signalium relay that listens while watched and loads again on each event; writes are Signalium `task`s; bridged into components |
 | `signalium-patch` | Patch | The same relay, reducing each event into its value |
