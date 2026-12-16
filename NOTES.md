@@ -13,7 +13,7 @@ topics of every kind. Each open topic is applied by a task of its own.
 | `topic.rs` | 35 | `Topic`, what a kind of topic implements, and `derive_topic_id` |
 | `open_topics.rs` | 114 | `OpenTopics<T>`: `open`, `publish`, `close`, and the task that applies a topic |
 | `profiles/` | 182 | `mod.rs` 67, `topic.rs` 43, `store.rs` 72 |
-| `chats/` | 640 | `mod.rs` 244, `topic.rs` 52, `store.rs` 344 |
+| `chats/` | 708 | `mod.rs` 285, `topic.rs` 52, `store.rs` 371 |
 
 ## What a kind of topic says
 

@@ -9,6 +9,8 @@ import type {
 	ChatsEvent,
 	Message,
 	MessageId,
+	MessagesPage,
+	MessagesRange,
 } from './types';
 
 export const MESSAGES_PER_PAGE = 10;
@@ -23,13 +25,15 @@ export const chatCommands = {
 	renameChat: (chatId: ChatId, name: string) =>
 		invoke<ChatSummary>('rename_chat', { chatId, name }),
 
-	/** Newest first: up to `limit` messages sent before `before`, or the
-	 * newest ones without it. */
+	/** The messages with keys in `[from, to)`, newest first, and the range
+	 * they cover. `to` and `limit` read the newest `limit` below `to` (or the
+	 * newest of all), and settle `from`: `null` once the chat's first message
+	 * is in. `from` and `limit` read forwards; neither limit nor `to` nor
+	 * `from` reads all. */
 	messages: (
 		chatId: ChatId,
-		before: MessageId | null,
-		limit = MESSAGES_PER_PAGE,
-	) => invoke<Message[]>('messages', { chatId, before, limit }),
+		{ from = null, to = null, limit = null }: MessagesRange,
+	) => invoke<MessagesPage>('messages', { chatId, from, to, limit }),
 	message: (chatId: ChatId, messageId: MessageId) =>
 		invoke<Message | null>('message', { chatId, messageId }),
 	createMessage: (chatId: ChatId, text: string) =>

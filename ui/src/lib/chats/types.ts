@@ -16,8 +16,7 @@ export interface Message {
 	id: MessageId;
 	chatId: ChatId;
 	text: string;
-	/** Orders messages the same way on every node: compare it as a string. */
-	sortKey: string;
+	sortKey: SortKey;
 }
 
 export type ChatsEvent =
@@ -28,3 +27,21 @@ export type ChatEvent =
 	| { type: 'messageCreated'; message: Message }
 	| { type: 'messageEdited'; message: Message }
 	| { type: 'messageDeleted'; chatId: ChatId; messageId: MessageId };
+
+/** Orders messages the same way on every node, and in the backend: compare
+ * it as a string. */
+export type SortKey = string;
+
+/** The messages with keys in `[from, to)`, newest first: `from` inclusive,
+ * `to` exclusive, `null` open. */
+export interface MessagesPage {
+	from: SortKey | null;
+	to: SortKey | null;
+	messages: Message[];
+}
+
+export interface MessagesRange {
+	from?: SortKey | null;
+	to?: SortKey | null;
+	limit?: number | null;
+}

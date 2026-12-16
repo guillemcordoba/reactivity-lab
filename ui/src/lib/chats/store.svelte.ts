@@ -9,6 +9,7 @@ import type {
 	ChatsEvent,
 	Message,
 	MessageId,
+	SortKey,
 } from './types';
 
 /** The chats this node is in. Mirrors the node's chat methods. Fetched
@@ -68,8 +69,9 @@ export class ChatsStore {
  * once, when created: only its own writes reach it. */
 export class ChatStore {
 	readonly id: ChatId;
-	/** Whether older messages than the window's may exist. */
-	hasOlder = $state(false);
+	/** Where the window starts, `null` once it holds the chat's first
+	 * message. */
+	#from = $state<SortKey | null>(null);
 	#newestFirst = $state<Message[]>();
 	#chats: ChatsStore;
 
@@ -80,17 +82,26 @@ export class ChatStore {
 	}
 
 	async load() {
-		const page = await chatCommands.messages(this.id, null);
-		this.#newestFirst = page;
-		this.hasOlder = page.length === MESSAGES_PER_PAGE;
+		const page = await chatCommands.messages(this.id, {
+			limit: MESSAGES_PER_PAGE,
+		});
+		this.#newestFirst = page.messages;
+		this.#from = page.from;
 	}
 
 	async loadOlder() {
-		const oldest = this.#newestFirst?.at(-1);
-		if (oldest === undefined) return;
-		const page = await chatCommands.messages(this.id, oldest.id);
-		this.#newestFirst = [...(this.#newestFirst ?? []), ...page];
-		this.hasOlder = page.length === MESSAGES_PER_PAGE;
+		if (this.#from === null) return;
+		const page = await chatCommands.messages(this.id, {
+			to: this.#from,
+			limit: MESSAGES_PER_PAGE,
+		});
+		this.#newestFirst = [...(this.#newestFirst ?? []), ...page.messages];
+		this.#from = page.from;
+	}
+
+	/** Whether older messages than the window's may exist. */
+	get hasOlder() {
+		return this.#from !== null;
 	}
 
 	/** The window oldest first, the way the chat shows it; `undefined` until
@@ -103,7 +114,7 @@ export class ChatStore {
 		this.#newestFirst = reduceMessages(
 			this.#newestFirst ?? [],
 			event,
-			!this.hasOlder,
+			this.#from,
 		);
 	}
 

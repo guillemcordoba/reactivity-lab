@@ -2,7 +2,9 @@ use sqlx::SqlitePool;
 use tokio::sync::broadcast;
 use tokio_stream::wrappers::BroadcastStream;
 
-use super::{ChatEvent, ChatId, ChatSummary, ChatsEvent, Message, MessageId};
+use super::{
+    ChatEvent, ChatId, ChatSummary, ChatsEvent, Message, MessageId, MessagesPage, SortKey,
+};
 
 const EVENTS_KEPT_FOR_A_SLOW_SUBSCRIBER: usize = 1024;
 
@@ -38,7 +40,7 @@ impl From<ChatRow> for ChatSummary {
                 id: MessageId(message_id),
                 chat_id: id.clone(),
                 text,
-                sort_key,
+                sort_key: SortKey(sort_key),
             }),
             _ => None,
         };
@@ -201,29 +203,54 @@ impl ChatsStore {
         Ok(())
     }
 
-    /// Newest first: up to `limit` messages sent before `before`, or the
-    /// newest ones without it. Anchored to a message rather than an offset, so
-    /// a page stays the same when messages arrive or are deleted after it.
-    /// A cursor this node has never seen gives no messages.
+    /// The messages with keys in `[from, to)`, newest first; see
+    /// `ChatHandle::messages` for what each combination reads. In key space,
+    /// not by offset or by message, so a range holds the same messages
+    /// however they arrive or are deleted.
     pub(super) async fn messages(
         &self,
         chat_id: &ChatId,
-        before: Option<&MessageId>,
-        limit: u32,
-    ) -> anyhow::Result<Vec<Message>> {
-        let messages = sqlx::query_as(
+        from: Option<SortKey>,
+        to: Option<SortKey>,
+        limit: Option<u32>,
+    ) -> anyhow::Result<MessagesPage> {
+        let forwards = limit.is_some() && from.is_some() && to.is_none();
+        let query = if forwards {
             "SELECT id, chat_id, text, created_version AS sort_key FROM messages
-             WHERE chat_id = ?1 AND deleted = 0 AND (?2 IS NULL OR created_version < (
-                 SELECT created_version FROM messages WHERE chat_id = ?1 AND id = ?2
-             ))
-             ORDER BY created_version DESC LIMIT ?3",
-        )
-        .bind(&chat_id.0)
-        .bind(before.map(|message| &message.0))
-        .bind(limit)
-        .fetch_all(&self.pool)
-        .await?;
-        Ok(messages)
+             WHERE chat_id = ?1 AND deleted = 0
+               AND (?2 IS NULL OR created_version >= ?2) AND (?3 IS NULL OR created_version < ?3)
+             ORDER BY created_version ASC LIMIT ?4"
+        } else {
+            "SELECT id, chat_id, text, created_version AS sort_key FROM messages
+             WHERE chat_id = ?1 AND deleted = 0
+               AND (?2 IS NULL OR created_version >= ?2) AND (?3 IS NULL OR created_version < ?3)
+             ORDER BY created_version DESC LIMIT ?4"
+        };
+        // SQLite reads a negative limit as none.
+        let sql_limit = limit.map_or(-1, i64::from);
+        let mut messages: Vec<Message> = sqlx::query_as(query)
+            .bind(&chat_id.0)
+            .bind(from.as_ref().map(|from| &from.0))
+            .bind(to.as_ref().map(|to| &to.0))
+            .bind(sql_limit)
+            .fetch_all(&self.pool)
+            .await?;
+        let full = limit.is_some_and(|limit| messages.len() == limit as usize);
+        if forwards {
+            let newest = messages.last().map(|newest| newest.sort_key.clone());
+            messages.reverse();
+            let to = if full {
+                newest.map(SortKey::just_after)
+            } else {
+                to
+            };
+            return Ok(MessagesPage { from, to, messages });
+        }
+        let from = match (limit, messages.last()) {
+            (Some(_), Some(oldest)) if full => Some(oldest.sort_key.clone()),
+            _ => from,
+        };
+        Ok(MessagesPage { from, to, messages })
     }
 
     /// `None` if the message is not there or was deleted.

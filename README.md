@@ -32,8 +32,7 @@ How writes merge:
   where it arrived.
 - **Edits and renames.** The later write wins, by the same key.
 - **Deletes.** A delete always wins and leaves a tombstone, so a late edit
-  cannot bring the message back, and a page anchored to it still knows
-  where it starts.
+  cannot bring the message back.
 
 ## Backend
 
@@ -81,14 +80,21 @@ The domain API is the node and a handle per topic, built on demand:
 |---|---|---|---|---|
 | `ProfilesHandle` | `node.profiles()` | `my_profile()` | `set_my_profile(profile)` | `ProfileEvent`: `ProfileSet` |
 | `Node` | | `chats()` | `create_chat(name)`, `join_chat(id)`, `leave_chat(id)` | `chats_events()`, `ChatsEvent`: `ChatUpserted`, `ChatRemoved` |
-| `ChatHandle` | `node.chat(id)` | `summary()`, `messages(before, limit)`, `message(id)` | `rename`, `create_message`, `edit_message`, `delete_message` | `ChatEvent`: `MessageCreated`, `MessageEdited`, `MessageDeleted` |
+| `ChatHandle` | `node.chat(id)` | `summary()`, `messages(from, to, limit)`, `message(id)` | `rename`, `create_message`, `edit_message`, `delete_message` | `ChatEvent`: `MessageCreated`, `MessageEdited`, `MessageDeleted` |
 
 - A `ChatSummary` is a chat's id, name and last message, so a chat list
   needs no read per chat. Any change to a chat's messages upserts its
   summary on `chats_events()`.
-- `messages(before, limit)` is newest first: the newest `limit` messages, or
-  those sent before the message `before`. A page is anchored to a message,
-  never an offset, so it stays the same when messages arrive or are deleted.
+- `messages(from, to, limit)` reads in key space and returns a
+  `MessagesPage { from, to, messages }`: the messages with sort keys in
+  `[from, to)` (`from` inclusive, `to` exclusive, `None` open), newest
+  first. `to` and `limit` page backwards: the newest `limit` below `to`, and
+  the read settles `from`, the oldest returned key, or `None` once it reaches
+  the chat's first message. `from` and `limit` page forwards the same way,
+  settling `to` just after the newest returned, or `None` at the newest
+  message. No `limit` reads exactly `[from, to)`. A page read up to where the
+  last one starts covers the chat next to it with no gap and no overlap, and
+  a message that arrives later falls in exactly one page's range.
 - A message is announced as created the first time this node has it, by
   whichever operation brings it, and as edited after that.
 - A write is readable as soon as it returns.
@@ -113,8 +119,8 @@ Each has a `NOTES.md` with what it guarantees and what it costs.
 wrote, read back from the node in the command: `set_my_profile` returns the
 `Profile`; `create_chat`, `join_chat` and `rename_chat` the `ChatSummary`;
 `create_message` and `edit_message` the `Message`; `leave_chat` and
-`delete_message` the id they removed. `messages(chat_id, before, limit)`
-reads a page, and `message(chat_id, message_id)` one message, `null` if it
+`delete_message` the id they removed. `messages(chat_id, from,
+to, limit)` reads a range, and `message(chat_id, message_id)` one message, `null` if it
 is gone.
 
 `src-tauri/src/events.rs` forwards every handle's events to the webview as
@@ -158,8 +164,8 @@ same `ChatStore` for the same chat until this node leaves it, and the chat
 page passes it down as a prop. A read is `undefined` until loaded.
 
 A `ChatStore` holds a window of messages: the newest page (10 messages),
-and each older page loaded since with "Load older", anchored to the oldest
-message held. How a branch keeps that window live is the point of the lab:
+and each older page loaded since with "Load older", read up to where the
+window starts (its `from`). How a branch keeps that window live is the point of the lab:
 each branch's `NOTES-frontend.md` says how paging and live updates combine
 in it.
 

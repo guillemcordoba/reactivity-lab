@@ -66,9 +66,40 @@ pub struct Message {
     #[sqlx(try_from = "String")]
     pub chat_id: ChatId,
     pub text: String,
-    /// Orders messages the same way on every node, wherever they came from
-    /// and whenever they arrived: compare it as a string.
-    pub sort_key: String,
+    #[sqlx(try_from = "String")]
+    pub sort_key: SortKey,
+}
+
+/// Orders messages the same way on every node, wherever they came from and
+/// whenever they arrived: compare it as a string.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct SortKey(String);
+
+impl From<String> for SortKey {
+    fn from(value: String) -> Self {
+        Self(value)
+    }
+}
+
+impl SortKey {
+    /// The smallest key after this one, the exclusive end of a range that ends
+    /// with this one included: no key sorts between the two.
+    fn just_after(self) -> Self {
+        Self(self.0 + "\0")
+    }
+}
+
+/// The messages of a chat whose sort keys fall in `[from, to)`, newest first:
+/// `from` inclusive, `to` exclusive, `None` open. A page read up to where the
+/// last one starts (or from where it ends) covers the chat next to it with no
+/// gap and no overlap, whatever arrives later.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MessagesPage {
+    pub from: Option<SortKey>,
+    pub to: Option<SortKey>,
+    pub messages: Vec<Message>,
 }
 
 /// Which chats this node is in, what they are called and their last message.
@@ -188,16 +219,26 @@ impl ChatHandle {
         self.publish(ChatOp::Rename { name }).await
     }
 
-    /// Newest first: up to `limit` messages sent before `before`, or the
-    /// newest ones without it.
+    /// The messages with keys in `[from, to)`, newest first, and the range
+    /// they cover:
+    ///
+    /// - `to` and `limit` (`to` `None` for the newest): the newest `limit`
+    ///   below `to`, paging backwards. The range starts at the oldest
+    ///   returned if `limit` came back, or else at `from`: `None` when the page
+    ///   reaches the chat's first message.
+    /// - `from` and `limit`, no `to`: the oldest `limit` from `from` on, paging
+    ///   forwards. The range ends just after the newest returned if `limit`
+    ///   came back, or else is open: the page reaches the newest message.
+    /// - No `limit`: exactly `[from, to)`, as given.
     pub async fn messages(
         &self,
-        before: Option<&MessageId>,
-        limit: u32,
-    ) -> anyhow::Result<Vec<Message>> {
+        from: Option<SortKey>,
+        to: Option<SortKey>,
+        limit: Option<u32>,
+    ) -> anyhow::Result<MessagesPage> {
         self.node
             .chats_store
-            .messages(self.id(), before, limit)
+            .messages(self.id(), from, to, limit)
             .await
     }
 

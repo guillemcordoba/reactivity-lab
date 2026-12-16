@@ -2,7 +2,7 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
-use chat_node::chats::{ChatEvent, ChatHandle, ChatsEvent, MessageId};
+use chat_node::chats::{ChatEvent, ChatHandle, ChatsEvent, MessagesPage, SortKey};
 use chat_node::profiles::{Profile, ProfileEvent};
 use chat_node::{Node, NodeConfig};
 use futures::StreamExt;
@@ -52,13 +52,20 @@ async fn texts(chat_handle: &ChatHandle) -> Vec<String> {
 }
 
 /// Newest first, the way a page comes.
-async fn page_texts(
-    chat_handle: &ChatHandle,
-    before: Option<&MessageId>,
-    limit: u32,
-) -> Vec<String> {
-    let page = chat_handle.messages(before, limit).await.unwrap();
-    page.into_iter().map(|message| message.text).collect()
+async fn page_texts(chat_handle: &ChatHandle, to: Option<SortKey>, limit: u32) -> Vec<String> {
+    texts_of(&chat_handle.messages(None, to, Some(limit)).await.unwrap())
+}
+
+fn texts_of(page: &MessagesPage) -> Vec<String> {
+    page.messages
+        .iter()
+        .map(|message| message.text.clone())
+        .collect()
+}
+
+/// `m{n}` for each `n`, newest first.
+fn numbered(range: std::ops::RangeInclusive<usize>) -> Vec<String> {
+    range.rev().map(|n| format!("m{n}")).collect()
 }
 
 async fn last_message_text(node: &Node) -> Vec<Option<String>> {
@@ -111,43 +118,134 @@ async fn a_write_is_readable_as_soon_as_it_returns() {
 }
 
 #[tokio::test(flavor = "multi_thread")]
-async fn pages_are_newest_first_and_anchored_to_a_message() {
+async fn the_newest_page_is_open_ended_and_starts_at_its_oldest_message() {
     let dir = tempfile::tempdir().unwrap();
-    let node = spawn_node(&dir, "paging").await;
+    let node = spawn_node(&dir, "newest-page").await;
     let chat_handle = node.create_chat("Busy".into()).await.unwrap();
-    let mut ids = Vec::new();
     for n in 1..=25 {
-        ids.push(chat_handle.create_message(format!("m{n}")).await.unwrap());
+        chat_handle.create_message(format!("m{n}")).await.unwrap();
     }
-    let numbered = |range: std::ops::RangeInclusive<usize>| -> Vec<String> {
-        range.rev().map(|n| format!("m{n}")).collect()
-    };
 
-    let newest = chat_handle.messages(None, 20).await.unwrap();
-    let newest_texts: Vec<String> = newest.iter().map(|message| message.text.clone()).collect();
-    assert_eq!(newest_texts, numbered(6..=25));
-    let cursor = newest.last().unwrap().id.clone();
-    assert_eq!(
-        page_texts(&chat_handle, Some(&cursor), 20).await,
-        numbered(1..=5)
-    );
-    assert!(page_texts(&chat_handle, Some(&ids[0]), 20).await.is_empty());
+    let newest = chat_handle.messages(None, None, Some(20)).await.unwrap();
+    assert_eq!(texts_of(&newest), numbered(6..=25));
+    assert_eq!(newest.to, None);
+    assert_eq!(newest.from.as_ref(), Some(&newest.messages[19].sort_key));
+}
 
-    // A page stays the same when its cursor is deleted or a message arrives.
-    chat_handle.delete_message(cursor.clone()).await.unwrap();
-    chat_handle.create_message("m26".into()).await.unwrap();
-    assert_eq!(
-        page_texts(&chat_handle, Some(&cursor), 20).await,
-        numbered(1..=5)
-    );
-    assert_eq!(page_texts(&chat_handle, None, 20).await, numbered(7..=26));
+#[tokio::test(flavor = "multi_thread")]
+async fn pages_read_one_after_the_other_tile_the_chat() {
+    let dir = tempfile::tempdir().unwrap();
+    let node = spawn_node(&dir, "tiling").await;
+    let chat_handle = node.create_chat("Busy".into()).await.unwrap();
+    for n in 1..=25 {
+        chat_handle.create_message(format!("m{n}")).await.unwrap();
+    }
 
-    let unknown = MessageId::from("not a message".to_string());
-    assert!(
-        page_texts(&chat_handle, Some(&unknown), 20)
+    let mut pages = vec![chat_handle.messages(None, None, Some(10)).await.unwrap()];
+    while let Some(from) = pages.last().unwrap().from.clone() {
+        let older = chat_handle
+            .messages(None, Some(from.clone()), Some(10))
             .await
-            .is_empty()
+            .unwrap();
+        assert_eq!(older.to, Some(from), "each page ends where the last starts");
+        pages.push(older);
+    }
+    let every: Vec<String> = pages.iter().flat_map(texts_of).collect();
+    assert_eq!(every, numbered(1..=25), "no gaps and no overlaps");
+    let sizes: Vec<usize> = pages.iter().map(|page| page.messages.len()).collect();
+    assert_eq!(sizes, [10, 10, 5]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn pages_read_forwards_tile_the_chat_too() {
+    let dir = tempfile::tempdir().unwrap();
+    let node = spawn_node(&dir, "forwards").await;
+    let chat_handle = node.create_chat("Busy".into()).await.unwrap();
+    for n in 1..=25 {
+        chat_handle.create_message(format!("m{n}")).await.unwrap();
+    }
+    let oldest = chat_handle.messages(None, None, None).await.unwrap();
+    let first = oldest.messages.last().unwrap().sort_key.clone();
+
+    let mut pages = vec![
+        chat_handle
+            .messages(Some(first.clone()), None, Some(10))
+            .await
+            .unwrap(),
+    ];
+    assert_eq!(pages[0].from, Some(first));
+    while let Some(to) = pages.last().unwrap().to.clone() {
+        let newer = chat_handle
+            .messages(Some(to.clone()), None, Some(10))
+            .await
+            .unwrap();
+        assert_eq!(newer.from, Some(to), "each page starts where the last ends");
+        pages.push(newer);
+    }
+    // Newest first within a page, the pages oldest first.
+    let every: Vec<String> = pages.iter().rev().flat_map(texts_of).collect();
+    assert_eq!(every, numbered(1..=25), "no gaps and no overlaps");
+    let sizes: Vec<usize> = pages.iter().map(|page| page.messages.len()).collect();
+    assert_eq!(sizes, [10, 10, 5]);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_exact_range_reads_what_its_bounds_say() {
+    let dir = tempfile::tempdir().unwrap();
+    let node = spawn_node(&dir, "exact").await;
+    let chat_handle = node.create_chat("Busy".into()).await.unwrap();
+    for n in 1..=25 {
+        chat_handle.create_message(format!("m{n}")).await.unwrap();
+    }
+    let newest = chat_handle.messages(None, None, Some(10)).await.unwrap();
+    let middle = chat_handle
+        .messages(None, newest.from.clone(), Some(10))
+        .await
+        .unwrap();
+    let again = chat_handle
+        .messages(middle.from.clone(), middle.to.clone(), None)
+        .await
+        .unwrap();
+    assert_eq!(again, middle);
+    let all = chat_handle.messages(None, None, None).await.unwrap();
+    assert_eq!((all.from, all.to, all.messages.len()), (None, None, 25));
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_page_that_reaches_either_end_of_the_chat_is_open_there() {
+    let dir = tempfile::tempdir().unwrap();
+    let node = spawn_node(&dir, "start-of-chat").await;
+    let chat_handle = node.create_chat("Quiet".into()).await.unwrap();
+    assert_eq!(
+        chat_handle.messages(None, None, Some(10)).await.unwrap(),
+        MessagesPage {
+            from: None,
+            to: None,
+            messages: Vec::new()
+        }
     );
+    for n in 1..=10 {
+        chat_handle.create_message(format!("m{n}")).await.unwrap();
+    }
+    // Full, so older messages may exist: the next page says there are none.
+    let full = chat_handle.messages(None, None, Some(10)).await.unwrap();
+    assert!(full.from.is_some());
+    let next = chat_handle
+        .messages(None, full.from, Some(10))
+        .await
+        .unwrap();
+    assert_eq!((next.from, next.messages.len()), (None, 0));
+
+    let short = chat_handle.messages(None, None, Some(20)).await.unwrap();
+    assert_eq!((short.from, short.messages.len()), (None, 10));
+
+    // Forwards, a page that reaches the newest message has no end.
+    let first = short.messages.last().unwrap().sort_key.clone();
+    let to_the_end = chat_handle
+        .messages(Some(first), None, Some(20))
+        .await
+        .unwrap();
+    assert_eq!((to_the_end.to, to_the_end.messages.len()), (None, 10));
 }
 
 #[tokio::test(flavor = "multi_thread")]
@@ -334,6 +432,14 @@ async fn a_message_that_arrives_late_sorts_by_when_it_was_written() {
     tokio::time::sleep(Duration::from_millis(10)).await;
     on_a.create_message("third, on A".into()).await.unwrap();
 
+    // Paged one at a time before B's message arrives: [third, ) and [first, third).
+    let newest = on_a.messages(None, None, Some(1)).await.unwrap();
+    let older = on_a
+        .messages(None, newest.from.clone(), Some(1))
+        .await
+        .unwrap();
+    assert_eq!(texts_of(&older), ["first, on A"]);
+
     let b = spawn_node(&dir_b, "late").await;
     let on_b = b.chat(on_a.id().clone()).await.unwrap();
     let in_order = ["first, on A", "second, on B", "third, on A"];
@@ -341,6 +447,16 @@ async fn a_message_that_arrives_late_sorts_by_when_it_was_written() {
         (texts(&on_a).await == in_order).then_some(())
     })
     .await;
+    // It lands inside the older range: reading exactly that range again
+    // now holds it.
+    let again = on_a
+        .messages(older.from.clone(), older.to.clone(), None)
+        .await
+        .unwrap();
+    assert_eq!((&again.from, &again.to), (&older.from, &older.to));
+    assert_eq!(texts_of(&again), ["second, on B", "first, on A"]);
+    let late = &again.messages[0].sort_key;
+    assert!(older.from.as_ref() < Some(late) && Some(late) < older.to.as_ref());
     eventually("B to place A's messages", || async {
         (texts(&on_b).await == in_order).then_some(())
     })

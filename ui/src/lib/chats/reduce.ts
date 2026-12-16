@@ -1,4 +1,10 @@
-import type { ChatEvent, ChatSummary, ChatsEvent, Message } from './types';
+import type {
+	ChatEvent,
+	ChatSummary,
+	ChatsEvent,
+	Message,
+	SortKey,
+} from './types';
 
 /** Puts `item` in place of the one with its id, or at the end. */
 function upsert<T extends { id: string }>(items: T[], item: T): T[] {
@@ -27,14 +33,13 @@ export function byActivity(chats: ChatSummary[]): ChatSummary[] {
 /** A newest-first window of messages with one event applied. Applying the
  * same event twice changes nothing.
  *
- * A created message older than the window's oldest is left out unless the
- * window reaches the chat's first message: loading older messages is
- * anchored to the oldest one held, so holding it would skip the messages
- * between it and the rest of the window. */
+ * The window covers the keys from `from` on (`null`: from the chat's first
+ * message). A created message below `from` is left out: it belongs to an
+ * older page, which reads it when it is loaded. */
 export function reduceMessages(
 	newestFirst: Message[],
 	event: ChatEvent,
-	reachesFirst: boolean,
+	from: SortKey | null,
 ): Message[] {
 	switch (event.type) {
 		case 'messageCreated':
@@ -45,13 +50,7 @@ export function reduceMessages(
 					.map(other => (other.id === message.id ? message : other))
 					.toSorted(newestFirstOrder);
 			if (event.type === 'messageEdited') return newestFirst;
-			const oldest = newestFirst.at(-1);
-			if (
-				!reachesFirst &&
-				oldest !== undefined &&
-				message.sortKey < oldest.sortKey
-			)
-				return newestFirst;
+			if (from !== null && message.sortKey < from) return newestFirst;
 			return [...newestFirst, message].toSorted(newestFirstOrder);
 		}
 		case 'messageDeleted':

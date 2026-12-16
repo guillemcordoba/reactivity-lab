@@ -6,7 +6,9 @@ use std::sync::Arc;
 
 use anyhow::anyhow;
 use chat_node::Node;
-use chat_node::chats::{ChatHandle, ChatId, ChatSummary, Message, MessageId};
+use chat_node::chats::{
+    ChatHandle, ChatId, ChatSummary, Message, MessageId, MessagesPage, SortKey,
+};
 use chat_node::profiles::Profile;
 use tauri::State;
 
@@ -85,18 +87,19 @@ pub async fn rename_chat(
     .map_err(stringify)
 }
 
-/// Newest first: up to `limit` messages sent before the message `before`, or
-/// the newest ones without it.
+/// The messages with keys in `[from, to)`, newest first, and the range they
+/// cover; `ChatHandle::messages` says what each combination reads.
 #[tauri::command]
 pub async fn messages(
     node: State<'_, Arc<Node>>,
     chat_id: ChatId,
-    before: Option<MessageId>,
-    limit: u32,
-) -> CommandResult<Vec<Message>> {
+    from: Option<SortKey>,
+    to: Option<SortKey>,
+    limit: Option<u32>,
+) -> CommandResult<MessagesPage> {
     async {
         let chat_handle = node.chat(chat_id).await?;
-        chat_handle.messages(before.as_ref(), limit).await
+        chat_handle.messages(from, to, limit).await
     }
     .await
     .map_err(stringify)
