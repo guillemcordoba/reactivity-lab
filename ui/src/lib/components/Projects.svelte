@@ -1,9 +1,12 @@
 <script lang="ts">
 	import { count } from '$lib/count';
 	import { getProjectsStore } from '$lib/projects/store.svelte';
+	import { fromSolid } from '$lib/solid.svelte';
 	import type { ProjectId } from '$lib/projects/types';
 
 	const projectsStore = getProjectsStore();
+	const projects = fromSolid(projectsStore.projects);
+	const totalTasks = fromSolid(projectsStore.totalTasks);
 
 	let newProjectName = $state('');
 	let projectIdToJoin = $state('');
@@ -45,28 +48,32 @@
 	</button>
 </form>
 
-{#if projectsStore.projects === undefined}
+{#if projects.current === undefined}
 	<p>Loading…</p>
-{:else if projectsStore.projects.length === 0}
+{:else if projects.current.length === 0}
 	<p data-testid="no-projects">No projects yet</p>
 {:else}
 	<ul>
-		{#each projectsStore.projects as project (project.id)}
-			{@const taskCount = projectsStore.project(project.id).taskCount}
+		{#each projects.current as project (project.id)}
+			{@const taskCount = fromSolid(
+				projectsStore.project(project.id).taskCount,
+			)}
 			<li>
 				<a data-testid="project-link" href="/projects/{project.id}">
 					{project.name || 'Untitled'}
 				</a>
 				<span data-testid="project-row-task-count">
-					{taskCount === undefined ? '…' : count(taskCount, 'task')}
+					{taskCount.current === undefined
+						? '…'
+						: count(taskCount.current, 'task')}
 				</span>
 			</li>
 		{/each}
 	</ul>
-	{#if projectsStore.totalTasks !== undefined}
+	{#if totalTasks.current !== undefined}
 		<p data-testid="projects-total">
-			{count(projectsStore.totalTasks, 'task')} across {count(
-				projectsStore.projects.length,
+			{count(totalTasks.current, 'task')} across {count(
+				projects.current.length,
 				'project',
 			)}
 		</p>

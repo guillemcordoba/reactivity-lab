@@ -9,6 +9,7 @@
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --fail-on-warnings"
 	},
 	"dependencies": {
+		"@solidjs/signals": "2.0.5",
 		"@tauri-apps/api": "^2.12.4"
 	},
 	"devDependencies": {

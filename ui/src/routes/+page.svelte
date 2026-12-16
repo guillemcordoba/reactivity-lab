@@ -4,14 +4,15 @@
 	import { count } from '$lib/count';
 	import { getProfilesStore } from '$lib/profiles/store.svelte';
 	import { getProjectsStore } from '$lib/projects/store.svelte';
+	import { fromSolid } from '$lib/solid.svelte';
 
-	const profilesStore = getProfilesStore();
-	const projectsStore = getProjectsStore();
+	const myProfile = fromSolid(getProfilesStore().myProfile);
+	const projects = fromSolid(getProjectsStore().projects);
 
 	// Combines two features here, in the page: their stores never meet.
 	const greeting = $derived(
-		profilesStore.myProfile && projectsStore.projects
-			? `${profilesStore.myProfile.name} · ${count(projectsStore.projects.length, 'project')}`
+		myProfile.current && projects.current
+			? `${myProfile.current.name} · ${count(projects.current.length, 'project')}`
 			: undefined,
 	);
 </script>

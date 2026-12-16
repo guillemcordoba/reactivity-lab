@@ -1,7 +1,9 @@
 <script lang="ts">
 	import { getProfilesStore } from '$lib/profiles/store.svelte';
+	import { fromSolid } from '$lib/solid.svelte';
 
 	const profilesStore = getProfilesStore();
+	const myProfile = fromSolid(profilesStore.myProfile);
 
 	let draft = $state<string>();
 
@@ -14,9 +16,9 @@
 	}
 </script>
 
-{#if profilesStore.myProfile === undefined}
+{#if myProfile.current === undefined}
 	<p>Loading…</p>
-{:else if profilesStore.myProfile === null || draft !== undefined}
+{:else if myProfile.current === null || draft !== undefined}
 	<form onsubmit={save}>
 		<input
 			data-testid="profile-name-input"
@@ -28,15 +30,15 @@
 			data-testid="save-profile"
 			disabled={draft === undefined || draft.length === 0}
 		>
-			{profilesStore.myProfile === null ? 'Create profile' : 'Save'}
+			{myProfile.current === null ? 'Create profile' : 'Save'}
 		</button>
 	</form>
 {:else}
 	<div>
-		<span data-testid="profile-name">{profilesStore.myProfile.name}</span>
+		<span data-testid="profile-name">{myProfile.current.name}</span>
 		<button
 			data-testid="edit-profile"
-			onclick={() => (draft = profilesStore.myProfile?.name)}
+			onclick={() => (draft = myProfile.current?.name)}
 		>
 			Edit
 		</button>

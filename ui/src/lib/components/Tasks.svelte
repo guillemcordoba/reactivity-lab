@@ -1,9 +1,11 @@
 <script lang="ts">
 	import type { ProjectStore } from '$lib/projects/store.svelte';
+	import { fromSolid } from '$lib/solid.svelte';
 
 	import TaskRow from './TaskRow.svelte';
 
 	let { project }: { project: ProjectStore } = $props();
+	const tasks = $derived(fromSolid(project.tasks));
 
 	let newTaskText = $state('');
 
@@ -25,13 +27,13 @@
 	>
 </form>
 
-{#if project.tasks === undefined}
+{#if tasks.current === undefined}
 	<p>Loading…</p>
-{:else if project.tasks.length === 0}
+{:else if tasks.current.length === 0}
 	<p data-testid="no-tasks">No tasks yet</p>
 {:else}
 	<ul>
-		{#each project.tasks as task (task.id)}
+		{#each tasks.current as task (task.id)}
 			<TaskRow {project} {task} />
 		{/each}
 	</ul>
