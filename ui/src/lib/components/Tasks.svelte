@@ -1,9 +1,13 @@
 <script lang="ts">
+	import { useLiveQuery } from '@tanstack/svelte-db';
+
 	import type { ProjectStore } from '$lib/projects/store.svelte';
 
 	import TaskRow from './TaskRow.svelte';
 
 	let { project }: { project: ProjectStore } = $props();
+	const tasksQuery = useLiveQuery(() => project.tasks);
+	const tasks = $derived(tasksQuery.isReady ? tasksQuery.data : undefined);
 
 	let newTaskText = $state('');
 
@@ -25,13 +29,13 @@
 	>
 </form>
 
-{#if project.tasks === undefined}
+{#if tasks === undefined}
 	<p>Loading…</p>
-{:else if project.tasks.length === 0}
+{:else if tasks.length === 0}
 	<p data-testid="no-tasks">No tasks yet</p>
 {:else}
 	<ul>
-		{#each project.tasks as task (task.id)}
+		{#each tasks as task (task.id)}
 			<TaskRow {project} {task} />
 		{/each}
 	</ul>

@@ -1,9 +1,36 @@
 <script lang="ts">
+	import { useLiveQuery } from '@tanstack/svelte-db';
+
 	import { count } from '$lib/count';
+
+	import TaskCount from './TaskCount.svelte';
 	import { getProjectsStore } from '$lib/projects/store.svelte';
 	import type { ProjectId } from '$lib/projects/types';
 
 	const projectsStore = getProjectsStore();
+	const projectsQuery = useLiveQuery(projectsStore.projects);
+	const projects = $derived(
+		projectsQuery.isReady ? projectsQuery.data : undefined,
+	);
+	// One query over every listed project's tasks, built again when the list
+	// changes; none while there are no projects.
+	const allTasks = useLiveQuery(
+		q =>
+			projects?.length
+				? projectsStore.allTasks(
+						q,
+						projects.map(project => project.id),
+					)
+				: undefined,
+		[() => projects],
+	);
+	const totalTasks = $derived(
+		projects?.length === 0
+			? 0
+			: allTasks.isReady
+				? allTasks.data.length
+				: undefined,
+	);
 
 	let newProjectName = $state('');
 	let projectIdToJoin = $state('');
@@ -45,30 +72,24 @@
 	</button>
 </form>
 
-{#if projectsStore.projects === undefined}
+{#if projects === undefined}
 	<p>Loading…</p>
-{:else if projectsStore.projects.length === 0}
+{:else if projects.length === 0}
 	<p data-testid="no-projects">No projects yet</p>
 {:else}
 	<ul>
-		{#each projectsStore.projects as project (project.id)}
-			{@const taskCount = projectsStore.project(project.id).taskCount}
+		{#each projects as project (project.id)}
 			<li>
 				<a data-testid="project-link" href="/projects/{project.id}">
 					{project.name || 'Untitled'}
 				</a>
-				<span data-testid="project-row-task-count">
-					{taskCount === undefined ? '…' : count(taskCount, 'task')}
-				</span>
+				<TaskCount project={projectsStore.project(project.id)} />
 			</li>
 		{/each}
 	</ul>
-	{#if projectsStore.totalTasks !== undefined}
+	{#if totalTasks !== undefined}
 		<p data-testid="projects-total">
-			{count(projectsStore.totalTasks, 'task')} across {count(
-				projectsStore.projects.length,
-				'project',
-			)}
+			{count(totalTasks, 'task')} across {count(projects.length, 'project')}
 		</p>
 	{/if}
 {/if}

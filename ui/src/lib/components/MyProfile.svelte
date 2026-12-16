@@ -1,7 +1,14 @@
 <script lang="ts">
+	import { useLiveQuery } from '@tanstack/svelte-db';
+
 	import { getProfilesStore } from '$lib/profiles/store.svelte';
 
 	const profilesStore = getProfilesStore();
+	const myProfileQuery = useLiveQuery(profilesStore.myProfile);
+	/** `undefined` while loading, `null` if no profile has been created. */
+	const myProfile = $derived(
+		myProfileQuery.isReady ? (myProfileQuery.data[0] ?? null) : undefined,
+	);
 
 	let draft = $state<string>();
 
@@ -14,9 +21,9 @@
 	}
 </script>
 
-{#if profilesStore.myProfile === undefined}
+{#if myProfile === undefined}
 	<p>Loading…</p>
-{:else if profilesStore.myProfile === null || draft !== undefined}
+{:else if myProfile === null || draft !== undefined}
 	<form onsubmit={save}>
 		<input
 			data-testid="profile-name-input"
@@ -28,15 +35,15 @@
 			data-testid="save-profile"
 			disabled={draft === undefined || draft.length === 0}
 		>
-			{profilesStore.myProfile === null ? 'Create profile' : 'Save'}
+			{myProfile === null ? 'Create profile' : 'Save'}
 		</button>
 	</form>
 {:else}
 	<div>
-		<span data-testid="profile-name">{profilesStore.myProfile.name}</span>
+		<span data-testid="profile-name">{myProfile.name}</span>
 		<button
 			data-testid="edit-profile"
-			onclick={() => (draft = profilesStore.myProfile?.name)}
+			onclick={() => (draft = myProfile?.name)}
 		>
 			Edit
 		</button>

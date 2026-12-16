@@ -9,6 +9,8 @@
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --fail-on-warnings"
 	},
 	"dependencies": {
+		"@tanstack/db": "1.0.0-rc.1.8",
+		"@tanstack/svelte-db": "1.0.0-rc.1.8",
 		"@tauri-apps/api": "^2.12.4"
 	},
 	"devDependencies": {
