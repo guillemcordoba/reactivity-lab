@@ -4,14 +4,17 @@
 	import MyProfile from '$lib/components/MyProfile.svelte';
 	import { count } from '$lib/count';
 	import { getProfilesStore } from '$lib/profiles/store.svelte';
+	import { fromSignalium } from '$lib/signalium.svelte';
 
 	const profilesStore = getProfilesStore();
 	const chatsStore = getChatsStore();
+	const myProfile = fromSignalium(() => profilesStore.myProfile().value);
+	const chats = fromSignalium(() => chatsStore.chats().value);
 
 	// Combines two features here, in the page: their stores never meet.
 	const greeting = $derived(
-		profilesStore.myProfile && chatsStore.chats
-			? `${profilesStore.myProfile.name} · ${count(chatsStore.chats.length, 'chat')}`
+		myProfile.current && chats.current
+			? `${myProfile.current.name} · ${count(chats.current.length, 'chat')}`
 			: undefined,
 	);
 </script>

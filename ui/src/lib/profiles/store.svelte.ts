@@ -1,25 +1,26 @@
+import { task } from 'signalium';
 import { createContext } from 'svelte';
 
+import { loadAndListen } from '$lib/load-and-listen';
+
 import { profileCommands } from './commands';
-import type { Profile } from './types';
+import type { Profile, ProfileEvent } from './types';
 
-/** This node's own profile. Mirrors `ProfilesHandle`. Fetched once, when
- * created: only its own writes reach it. */
+/** This node's own profile. Mirrors `ProfilesHandle`. */
 export class ProfilesStore {
-	/** `undefined` until loaded, `null` if no profile has been created yet. */
-	myProfile = $state<Profile | null>();
+	/** `null` if no profile has been created yet. */
+	readonly myProfile = loadAndListen<Profile | null, ProfileEvent>({
+		load: profileCommands.myProfile,
+		listen: profileCommands.listenToProfiles,
+	});
 
-	constructor() {
-		this.load();
-	}
-
-	async load() {
-		this.myProfile = await profileCommands.myProfile();
-	}
-
-	async setMyProfile(profile: Profile) {
-		this.myProfile = await profileCommands.setMyProfile(profile);
-	}
+	readonly setMyProfile = task(
+		async (profile: Profile) => {
+			await profileCommands.setMyProfile(profile);
+			await this.myProfile.reload();
+		},
+		{ throwIfRunning: true },
+	);
 }
 
 export const [getProfilesStore, setProfilesStore] =

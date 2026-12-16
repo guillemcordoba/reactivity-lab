@@ -10,7 +10,7 @@
 		if (draft === undefined) return;
 		const newName = draft;
 		draft = undefined;
-		await chat.rename(newName);
+		await chat.rename.run(newName);
 	}
 </script>
 

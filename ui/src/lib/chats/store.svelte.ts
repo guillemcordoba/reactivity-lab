@@ -1,7 +1,10 @@
+import { reactive, task } from 'signalium';
 import { createContext } from 'svelte';
 
+import { loadAndListen } from '$lib/load-and-listen';
+
 import { chatCommands, MESSAGES_PER_PAGE } from './commands';
-import { byActivity, reduceChats, reduceMessages } from './reduce';
+import { byActivity } from './reduce';
 import type {
 	ChatEvent,
 	ChatId,
@@ -9,28 +12,19 @@ import type {
 	ChatsEvent,
 	Message,
 	MessageId,
-	SortKey,
 } from './types';
 
-/** The chats this node is in. Mirrors the node's chat methods. Fetched
- * once, when created: only its own writes reach it. */
+/** The chats this node is in. Mirrors the node's chat methods. */
 export class ChatsStore {
-	/** `undefined` until loaded. */
-	chats = $state<ChatSummary[]>();
+	readonly chats = loadAndListen<ChatSummary[], ChatsEvent>({
+		load: chatCommands.chats,
+		listen: chatCommands.listenToChats,
+	});
 	#stores = new Map<ChatId, ChatStore>();
 
-	constructor() {
-		this.load();
-	}
-
-	async load() {
-		this.chats = await chatCommands.chats();
-	}
-
-	/** `undefined` until loaded. */
-	get byActivity() {
-		return this.chats && byActivity(this.chats);
-	}
+	/** Every `await` stays tracked: Signalium's async transform runs on this
+	 * file (see `vite.config.ts`). */
+	readonly byActivity = reactive(async () => byActivity(await this.chats()));
 
 	/** The same store for the same id, until this node leaves the chat. */
 	chat(chatId: ChatId): ChatStore {
@@ -42,109 +36,104 @@ export class ChatsStore {
 		return store;
 	}
 
-	patch(event: ChatsEvent) {
-		this.chats = reduceChats(this.chats ?? [], event);
-	}
+	readonly createChat = task(
+		async (name: string): Promise<ChatId> => {
+			const chat = await chatCommands.createChat(name);
+			await this.chats.reload();
+			return chat.id;
+		},
+		{ throwIfRunning: true },
+	);
 
-	async createChat(name: string): Promise<ChatId> {
-		const chat = await chatCommands.createChat(name);
-		this.patch({ type: 'chatUpserted', chat });
-		return chat.id;
-	}
+	readonly joinChat = task(
+		async (chatId: ChatId) => {
+			await chatCommands.joinChat(chatId);
+			await this.chats.reload();
+		},
+		{ throwIfRunning: true },
+	);
 
-	async joinChat(chatId: ChatId) {
-		const chat = await chatCommands.joinChat(chatId);
-		this.patch({ type: 'chatUpserted', chat });
-	}
-
-	async leaveChat(chatId: ChatId) {
-		const left = await chatCommands.leaveChat(chatId);
-		this.patch({ type: 'chatRemoved', chatId: left });
-		this.#stores.delete(left);
-	}
+	readonly leaveChat = task(
+		async (chatId: ChatId) => {
+			await chatCommands.leaveChat(chatId);
+			await this.chats.reload();
+			this.#stores.delete(chatId);
+		},
+		{ throwIfRunning: true },
+	);
 }
 
-/** One chat this node is in. Mirrors `ChatHandle`. Holds a window of its
- * messages: the newest page, and the older pages loaded since. Fetched
- * once, when created: only its own writes reach it. */
+/** The newest messages of a chat, newest first, and whether older ones may
+ * exist. */
+interface MessageWindow {
+	newestFirst: Message[];
+	hasOlder: boolean;
+}
+
+/** One chat this node is in. Mirrors `ChatHandle`. */
 export class ChatStore {
 	readonly id: ChatId;
-	/** Where the window starts, `null` once it holds the chat's first
-	 * message. */
-	#from = $state<SortKey | null>(null);
-	#newestFirst = $state<Message[]>();
+	/** The newest `#windowSize` messages: a page to start with, and a page
+	 * more each time older ones are loaded. Any event reads the whole window
+	 * again. */
+	readonly window;
+	#windowSize = MESSAGES_PER_PAGE;
 	#chats: ChatsStore;
 
 	constructor(id: ChatId, chats: ChatsStore) {
 		this.id = id;
 		this.#chats = chats;
-		this.load();
-	}
-
-	async load() {
-		const page = await chatCommands.messages(this.id, {
-			limit: MESSAGES_PER_PAGE,
+		this.window = loadAndListen<MessageWindow, ChatEvent>({
+			load: async () => {
+				const limit = this.#windowSize;
+				const page = await chatCommands.messages(id, { limit });
+				return { newestFirst: page.messages, hasOlder: page.from !== null };
+			},
+			listen: on => chatCommands.listenToChat(id, on),
 		});
-		this.#newestFirst = page.messages;
-		this.#from = page.from;
 	}
 
-	async loadOlder() {
-		if (this.#from === null) return;
-		const page = await chatCommands.messages(this.id, {
-			to: this.#from,
-			limit: MESSAGES_PER_PAGE,
-		});
-		this.#newestFirst = [...(this.#newestFirst ?? []), ...page.messages];
-		this.#from = page.from;
-	}
+	/** The window oldest first, the way the chat shows it. */
+	readonly messages = reactive(async () =>
+		(await this.window()).newestFirst.toReversed(),
+	);
 
-	/** Whether older messages than the window's may exist. */
-	get hasOlder() {
-		return this.#from !== null;
-	}
+	// The same read as for an event, of a window a page larger, rather than
+	// the page before the oldest message held: one read keeps the window
+	// whole, where appending a page could race an event's reload.
+	readonly loadOlder = task(
+		async () => {
+			this.#windowSize += MESSAGES_PER_PAGE;
+			await this.window.reload();
+		},
+		{ throwIfRunning: true },
+	);
 
-	/** The window oldest first, the way the chat shows it; `undefined` until
-	 * loaded. */
-	get messages() {
-		return this.#newestFirst?.toReversed();
-	}
+	readonly rename = task(
+		async (name: string) => {
+			await chatCommands.renameChat(this.id, name);
+			await this.#chats.chats.reload();
+		},
+		{ throwIfRunning: true },
+	);
 
-	#apply(event: ChatEvent) {
-		this.#newestFirst = reduceMessages(
-			this.#newestFirst ?? [],
-			event,
-			this.#from,
-		);
-	}
+	readonly createMessage = task(
+		async (text: string) => {
+			await chatCommands.createMessage(this.id, text);
+			await this.window.reload();
+		},
+		{ throwIfRunning: true },
+	);
 
-	async rename(name: string) {
-		const chat = await chatCommands.renameChat(this.id, name);
-		this.#chats.patch({ type: 'chatUpserted', chat });
-	}
-
-	// A message write changes the chat's last message, which only the chats
-	// list knows how to find again.
-	async createMessage(text: string) {
-		const message = await chatCommands.createMessage(this.id, text);
-		this.#apply({ type: 'messageCreated', message });
-		await this.#chats.load();
-	}
-
+	/** Per row, so several can run at once: a plain method, not a task. */
 	async editMessage(messageId: MessageId, text: string) {
-		const message = await chatCommands.editMessage(this.id, messageId, text);
-		this.#apply({ type: 'messageEdited', message });
-		await this.#chats.load();
+		await chatCommands.editMessage(this.id, messageId, text);
+		await this.window.reload();
 	}
 
 	async deleteMessage(messageId: MessageId) {
-		const deleted = await chatCommands.deleteMessage(this.id, messageId);
-		this.#apply({
-			type: 'messageDeleted',
-			chatId: this.id,
-			messageId: deleted,
-		});
-		await this.#chats.load();
+		await chatCommands.deleteMessage(this.id, messageId);
+		await this.window.reload();
 	}
 }
 

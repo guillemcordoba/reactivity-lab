@@ -1,7 +1,10 @@
 <script lang="ts">
 	import { getProfilesStore } from '$lib/profiles/store.svelte';
+	import { fromSignalium } from '$lib/signalium.svelte';
 
 	const profilesStore = getProfilesStore();
+	const myProfile = fromSignalium(() => profilesStore.myProfile().value);
+	const saving = fromSignalium(() => profilesStore.setMyProfile.isPending);
 
 	let draft = $state<string>();
 
@@ -10,13 +13,13 @@
 		if (draft === undefined) return;
 		const name = draft;
 		draft = undefined;
-		await profilesStore.setMyProfile({ name });
+		await profilesStore.setMyProfile.run({ name });
 	}
 </script>
 
-{#if profilesStore.myProfile === undefined}
+{#if myProfile.current === undefined}
 	<p>Loading…</p>
-{:else if profilesStore.myProfile === null || draft !== undefined}
+{:else if myProfile.current === null || draft !== undefined}
 	<form onsubmit={save}>
 		<input
 			data-testid="profile-name-input"
@@ -26,17 +29,17 @@
 		/>
 		<button
 			data-testid="save-profile"
-			disabled={draft === undefined || draft.length === 0}
+			disabled={draft === undefined || draft.length === 0 || saving.current}
 		>
-			{profilesStore.myProfile === null ? 'Create profile' : 'Save'}
+			{myProfile.current === null ? 'Create profile' : 'Save'}
 		</button>
 	</form>
 {:else}
 	<div>
-		<span data-testid="profile-name">{profilesStore.myProfile.name}</span>
+		<span data-testid="profile-name">{myProfile.current.name}</span>
 		<button
 			data-testid="edit-profile"
-			onclick={() => (draft = profilesStore.myProfile?.name)}
+			onclick={() => (draft = myProfile.current?.name)}
 		>
 			Edit
 		</button>
