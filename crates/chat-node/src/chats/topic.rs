@@ -12,7 +12,7 @@ pub(crate) struct ChatTopic(pub(super) ChatId);
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub(crate) enum ChatOp {
     Rename { name: String },
-    PostMessage { message: MessageId, text: String },
+    CreateMessage { message: MessageId, text: String },
     EditMessage { message: MessageId, text: String },
     DeleteMessage { message: MessageId },
 }
@@ -30,8 +30,8 @@ impl Topic for ChatTopic {
         let written = sort_key(header);
         match op {
             ChatOp::Rename { name } => store.rename(chat_id, name, &written).await,
-            ChatOp::PostMessage { message, text } => {
-                store.post_message(chat_id, message, text, &written).await
+            ChatOp::CreateMessage { message, text } => {
+                store.create_message(chat_id, message, text, &written).await
             }
             ChatOp::EditMessage { message, text } => {
                 store.edit_message(chat_id, message, text, &written).await

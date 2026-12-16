@@ -114,9 +114,9 @@ export class ChatStore {
 
 	// A message write changes the chat's last message, which only the chats
 	// list knows how to find again.
-	async postMessage(text: string) {
-		const message = await chatCommands.postMessage(this.id, text);
-		this.#apply({ type: 'messagePosted', message });
+	async createMessage(text: string) {
+		const message = await chatCommands.createMessage(this.id, text);
+		this.#apply({ type: 'messageCreated', message });
 		await this.#chats.load();
 	}
 

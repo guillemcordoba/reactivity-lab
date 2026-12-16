@@ -57,7 +57,7 @@ describe('profile, chats and messages', () => {
 		groceriesId = await ui.chatId(alice.browser);
 		await ui.expectMessages(alice.browser, []);
 		for (const text of numbered(1, 25)) {
-			await ui.postMessage(alice.browser, text);
+			await ui.createMessage(alice.browser, text);
 		}
 		await ui.expectNewestMessages(alice.browser, numbered(6, 25));
 		await ui.loadOlderUntil(alice.browser, 'm1');
@@ -85,13 +85,13 @@ describe('profile, chats and messages', () => {
 	});
 
 	it("shows a peer's messages, edits and deletes without any interaction", async () => {
-		await ui.postMessage(alice.browser, 'Hello Bob');
+		await ui.createMessage(alice.browser, 'Hello Bob');
 		await ui.expectNewestMessages(bob.browser, ['m25 edited', 'Hello Bob']);
 
 		await ui.editMessage(alice.browser, 'Hello Bob', 'Hello Bob!');
 		await ui.expectNewestMessages(bob.browser, ['m25 edited', 'Hello Bob!']);
 
-		await ui.postMessage(bob.browser, 'Hi Alice');
+		await ui.createMessage(bob.browser, 'Hi Alice');
 		await ui.expectNewestMessages(alice.browser, ['Hello Bob!', 'Hi Alice']);
 
 		await ui.deleteMessage(alice.browser, 'Hello Bob!');
@@ -108,7 +108,7 @@ describe('profile, chats and messages', () => {
 
 		await ui.goBack(bob.browser);
 		await ui.openChat(bob.browser, 'Chores');
-		await ui.postMessage(bob.browser, 'Chores today?');
+		await ui.createMessage(bob.browser, 'Chores today?');
 		await ui.expectChats(alice.browser, ['Chores', 'Weekly groceries']);
 		await ui.expectChatPreviews(alice.browser, ['Chores today?', 'Hi Alice']);
 	});
@@ -122,7 +122,7 @@ describe('profile, chats and messages', () => {
 
 		await ui.goBack(bob.browser);
 		await ui.openChat(bob.browser, 'Weekly groceries');
-		await ui.postMessage(bob.browser, 'Back?');
+		await ui.createMessage(bob.browser, 'Back?');
 		await ui.expectChats(alice.browser, ['Weekly groceries', 'Chores']);
 		await ui.openChat(alice.browser, 'Weekly groceries');
 		await ui.expectNewestMessages(alice.browser, ['Hi Alice', 'Back?']);

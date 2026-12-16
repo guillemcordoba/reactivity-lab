@@ -44,7 +44,7 @@ pub fn run() {
             commands::rename_chat,
             commands::messages,
             commands::message,
-            commands::post_message,
+            commands::create_message,
             commands::edit_message,
             commands::delete_message,
         ])

@@ -16,7 +16,7 @@ neither can carry the other's:
 | Topic | How many | Operations |
 |---|---|---|
 | `ProfileTopic` | one per node, derived from its key | `SetProfile(profile)` |
-| `ChatTopic` | one per chat, derived from the chat's id | `Rename { name }`, `PostMessage { message, text }`, `EditMessage { message, text }`, `DeleteMessage { message }` |
+| `ChatTopic` | one per chat, derived from the chat's id | `Rename { name }`, `CreateMessage { message, text }`, `EditMessage { message, text }`, `DeleteMessage { message }` |
 
 Chat topics come and go at runtime. A node opens one when it creates a chat
 or joins it by id, reopens its chats at every start, and closes the topic
@@ -81,7 +81,7 @@ The domain API is the node and a handle per topic, built on demand:
 |---|---|---|---|---|
 | `ProfilesHandle` | `node.profiles()` | `my_profile()` | `set_my_profile(profile)` | `ProfileEvent`: `ProfileSet` |
 | `Node` | | `chats()` | `create_chat(name)`, `join_chat(id)`, `leave_chat(id)` | `chats_events()`, `ChatsEvent`: `ChatUpserted`, `ChatRemoved` |
-| `ChatHandle` | `node.chat(id)` | `summary()`, `messages(before, limit)`, `message(id)` | `rename`, `post_message`, `edit_message`, `delete_message` | `ChatEvent`: `MessagePosted`, `MessageEdited`, `MessageDeleted` |
+| `ChatHandle` | `node.chat(id)` | `summary()`, `messages(before, limit)`, `message(id)` | `rename`, `create_message`, `edit_message`, `delete_message` | `ChatEvent`: `MessageCreated`, `MessageEdited`, `MessageDeleted` |
 
 - A `ChatSummary` is a chat's id, name and last message, so a chat list
   needs no read per chat. Any change to a chat's messages upserts its
@@ -89,7 +89,7 @@ The domain API is the node and a handle per topic, built on demand:
 - `messages(before, limit)` is newest first: the newest `limit` messages, or
   those sent before the message `before`. A page is anchored to a message,
   never an offset, so it stays the same when messages arrive or are deleted.
-- A message is announced as posted the first time this node has it, by
+- A message is announced as created the first time this node has it, by
   whichever operation brings it, and as edited after that.
 - A write is readable as soon as it returns.
 - Operations are acked only after they are applied, so a crash replays them.
@@ -112,7 +112,7 @@ Each has a `NOTES.md` with what it guarantees and what it costs.
 `src-tauri` has thin commands over the handles. A write returns what it
 wrote, read back from the node in the command: `set_my_profile` returns the
 `Profile`; `create_chat`, `join_chat` and `rename_chat` the `ChatSummary`;
-`post_message` and `edit_message` the `Message`; `leave_chat` and
+`create_message` and `edit_message` the `Message`; `leave_chat` and
 `delete_message` the id they removed. `messages(chat_id, before, limit)`
 reads a page, and `message(chat_id, message_id)` one message, `null` if it
 is gone.
@@ -150,7 +150,7 @@ the store, and each feature has query, mutation and event modules instead):
 |---|---|---|---|
 | `ProfilesStore` | `ProfilesHandle` | `myProfile` | `setMyProfile` |
 | `ChatsStore` | the node's chat methods | `chats`, `byActivity`, `chat(id)` | `createChat`, `joinChat`, `leaveChat` |
-| `ChatStore` | `ChatHandle` | `messages`, `hasOlder` | `loadOlder`, `rename`, `postMessage`, `editMessage`, `deleteMessage` |
+| `ChatStore` | `ChatHandle` | `messages`, `hasOlder` | `loadOlder`, `rename`, `createMessage`, `editMessage`, `deleteMessage` |
 
 `+layout.svelte` creates the profiles and chats stores and puts each in its
 own context; they live as long as the app. `chatsStore.chat(id)` returns the
@@ -210,7 +210,7 @@ The e2e spec (`e2e/app.spec.ts`) runs two instances, Alice and Bob, on a
 network of their own:
 
 1. Alice creates her profile and renames it, and creates two chats.
-2. Alice posts 25 messages, sees the newest 20, and loads the older ones.
+2. Alice creates 25 messages, sees the newest 20, and loads the older ones.
 3. Alice edits and deletes messages.
 4. Bob joins both chats by id, sees the newest page of the history and
    loads the rest.

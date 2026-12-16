@@ -91,7 +91,7 @@ async fn a_write_is_readable_as_soon_as_it_returns() {
     assert_eq!(all[0].name, "Groceries");
     assert_eq!(all[0].last_message, None);
 
-    let message = chat_handle.post_message("Milk?".into()).await.unwrap();
+    let message = chat_handle.create_message("Milk?".into()).await.unwrap();
     assert_eq!(texts(&chat_handle).await, ["Milk?"]);
     assert_eq!(last_message_text(&node).await, [Some("Milk?".into())]);
 
@@ -117,7 +117,7 @@ async fn pages_are_newest_first_and_anchored_to_a_message() {
     let chat_handle = node.create_chat("Busy".into()).await.unwrap();
     let mut ids = Vec::new();
     for n in 1..=25 {
-        ids.push(chat_handle.post_message(format!("m{n}")).await.unwrap());
+        ids.push(chat_handle.create_message(format!("m{n}")).await.unwrap());
     }
     let numbered = |range: std::ops::RangeInclusive<usize>| -> Vec<String> {
         range.rev().map(|n| format!("m{n}")).collect()
@@ -135,7 +135,7 @@ async fn pages_are_newest_first_and_anchored_to_a_message() {
 
     // A page stays the same when its cursor is deleted or a message arrives.
     chat_handle.delete_message(cursor.clone()).await.unwrap();
-    chat_handle.post_message("m26".into()).await.unwrap();
+    chat_handle.create_message("m26".into()).await.unwrap();
     assert_eq!(
         page_texts(&chat_handle, Some(&cursor), 20).await,
         numbered(1..=5)
@@ -155,7 +155,7 @@ async fn the_last_edit_wins_and_a_delete_is_final() {
     let dir = tempfile::tempdir().unwrap();
     let node = spawn_node(&dir, "edit").await;
     let chat_handle = node.create_chat("Edits".into()).await.unwrap();
-    let message = chat_handle.post_message("first".into()).await.unwrap();
+    let message = chat_handle.create_message("first".into()).await.unwrap();
     chat_handle
         .edit_message(message.clone(), "second".into())
         .await
@@ -198,8 +198,11 @@ async fn each_handle_announces_its_own_events() {
     let other_handle = node.create_chat("Other".into()).await.unwrap();
     let mut other_events = other_handle.events();
 
-    let message = chat_handle.post_message("Laundry".into()).await.unwrap();
-    other_handle.post_message("Elsewhere".into()).await.unwrap();
+    let message = chat_handle.create_message("Laundry".into()).await.unwrap();
+    other_handle
+        .create_message("Elsewhere".into())
+        .await
+        .unwrap();
     chat_handle
         .edit_message(message.clone(), "Dishes".into())
         .await
@@ -208,7 +211,7 @@ async fn each_handle_announces_its_own_events() {
 
     assert!(matches!(
         chat_events.next().await,
-        Some(Ok(ChatEvent::MessagePosted { message })) if message.text == "Laundry"
+        Some(Ok(ChatEvent::MessageCreated { message })) if message.text == "Laundry"
     ));
     assert!(matches!(
         chat_events.next().await,
@@ -223,7 +226,7 @@ async fn each_handle_announces_its_own_events() {
     );
     assert!(matches!(
         other_events.next().await,
-        Some(Ok(ChatEvent::MessagePosted { message })) if message.text == "Elsewhere"
+        Some(Ok(ChatEvent::MessageCreated { message })) if message.text == "Elsewhere"
     ));
 
     let mut upserts = Vec::new();
@@ -261,7 +264,7 @@ async fn chats_are_reopened_after_a_restart() {
             .await
             .unwrap();
         let chat_handle = node.create_chat("Chores".into()).await.unwrap();
-        chat_handle.post_message("Laundry".into()).await.unwrap();
+        chat_handle.create_message("Laundry".into()).await.unwrap();
         chat_handle.id().clone()
     };
     let node = spawn_node(&dir, "restart").await;
@@ -272,7 +275,7 @@ async fn chats_are_reopened_after_a_restart() {
     let chat_handle = node.chat(chat_id).await.unwrap();
     assert_eq!(texts(&chat_handle).await, ["Laundry"]);
 
-    chat_handle.post_message("Dishes".into()).await.unwrap();
+    chat_handle.create_message("Dishes".into()).await.unwrap();
     assert_eq!(texts(&chat_handle).await, ["Laundry", "Dishes"]);
 }
 
@@ -284,7 +287,7 @@ async fn a_peer_joins_a_chat_by_its_id_and_both_see_every_change() {
 
     a.profiles().set_my_profile(profile("Alice")).await.unwrap();
     let on_a = a.create_chat("Shared".into()).await.unwrap();
-    let from_a = on_a.post_message("From A".into()).await.unwrap();
+    let from_a = on_a.create_message("From A".into()).await.unwrap();
     assert!(b.chats().await.unwrap().is_empty());
 
     let on_b = b.join_chat(on_a.id().clone()).await.unwrap();
@@ -295,7 +298,7 @@ async fn a_peer_joins_a_chat_by_its_id_and_both_see_every_change() {
     .await;
     assert_eq!(b.profiles().my_profile().await.unwrap(), None);
 
-    let from_b = on_b.post_message("From B".into()).await.unwrap();
+    let from_b = on_b.create_message("From B".into()).await.unwrap();
     on_b.edit_message(from_a, "From A, edited by B".into())
         .await
         .unwrap();
@@ -320,16 +323,16 @@ async fn a_message_that_arrives_late_sorts_by_when_it_was_written() {
     let (dir_a, dir_b) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let a = spawn_node(&dir_a, "late").await;
     let on_a = a.create_chat("Shared".into()).await.unwrap();
-    on_a.post_message("first, on A".into()).await.unwrap();
+    on_a.create_message("first, on A".into()).await.unwrap();
 
     // B writes while on a network of its own, out of A's reach.
     {
         let b = spawn_node(&dir_b, "late-offline").await;
         let on_b = b.join_chat(on_a.id().clone()).await.unwrap();
-        on_b.post_message("second, on B".into()).await.unwrap();
+        on_b.create_message("second, on B".into()).await.unwrap();
     }
     tokio::time::sleep(Duration::from_millis(10)).await;
-    on_a.post_message("third, on A".into()).await.unwrap();
+    on_a.create_message("third, on A".into()).await.unwrap();
 
     let b = spawn_node(&dir_b, "late").await;
     let on_b = b.chat(on_a.id().clone()).await.unwrap();
@@ -353,7 +356,7 @@ async fn leaving_closes_the_chat_and_rejoining_reopens_it() {
     let on_a = a.create_chat("Shared".into()).await.unwrap();
     let chat_id = on_a.id().clone();
     let on_b = b.join_chat(chat_id.clone()).await.unwrap();
-    on_a.post_message("Before".into()).await.unwrap();
+    on_a.create_message("Before".into()).await.unwrap();
     eventually("B to receive the first message", || async {
         (texts(&on_b).await == ["Before"]).then_some(())
     })
@@ -364,7 +367,7 @@ async fn leaving_closes_the_chat_and_rejoining_reopens_it() {
     assert!(b.chat(chat_id.clone()).await.is_err());
     assert_eq!(a.chats().await.unwrap().len(), 1);
 
-    on_a.post_message("While away".into()).await.unwrap();
+    on_a.create_message("While away".into()).await.unwrap();
     let on_b = b.join_chat(chat_id).await.unwrap();
     eventually("B to catch up after rejoining", || async {
         (texts(&on_b).await == ["Before", "While away"]).then_some(())

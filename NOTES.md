@@ -84,12 +84,12 @@ No type erasure, no casts, no boxed futures.
 Where two writes can conflict, it derives a value from the header that sorts
 the same way on every node, and the later write wins. That is three
 operations: setting a profile, renaming a chat, and editing a message.
-Posting a message cannot conflict, and a delete always wins. The same key
+Creating a message cannot conflict, and a delete always wins. The same key
 orders messages, so one that arrives late sorts where it was written. This
 is each kind's own choice: `Topic` says nothing about it.
 
-An edit can reach a node before the post it follows, when they come from
-different peers. The edit is kept, and the post then only fixes where the
+An edit can reach a node before the create it follows, when they come from
+different peers. The edit is kept, and the create then only fixes where the
 message sits in the chat.
 
 ## Events

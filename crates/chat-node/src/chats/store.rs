@@ -102,8 +102,8 @@ impl ChatsStore {
     }
 
     /// Announces the message as it is stored, which is not always what the
-    /// operation said: an edit can arrive before the post it follows. A
-    /// message is posted the first time this node has it, by whichever
+    /// operation said: an edit can arrive before the create it follows. A
+    /// message is created the first time this node has it, by whichever
     /// operation brings it, and edited every time after. Its chat is announced
     /// too, since its last message may have changed.
     async fn announce_message(
@@ -114,7 +114,7 @@ impl ChatsStore {
     ) -> anyhow::Result<()> {
         if let Some(message) = self.message(chat_id, message_id).await? {
             let event = if first_seen {
-                ChatEvent::MessagePosted { message }
+                ChatEvent::MessageCreated { message }
             } else {
                 ChatEvent::MessageEdited { message }
             };
@@ -257,8 +257,8 @@ impl ChatsStore {
     }
 
     /// If an edit got here first, the message keeps the edit's text and moves
-    /// to when it was posted.
-    pub(super) async fn post_message(
+    /// to when it was created.
+    pub(super) async fn create_message(
         &self,
         chat_id: &ChatId,
         message_id: &MessageId,
@@ -285,7 +285,7 @@ impl ChatsStore {
         Ok(())
     }
 
-    /// Last writer wins. An edit that gets here before its message's post is
+    /// Last writer wins. An edit that gets here before its message's create is
     /// kept, not dropped.
     pub(super) async fn edit_message(
         &self,

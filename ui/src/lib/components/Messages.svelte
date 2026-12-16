@@ -8,11 +8,11 @@
 	let newMessageText = $state('');
 	let loadingOlder = $state(false);
 
-	async function postMessage(event: SubmitEvent) {
+	async function createMessage(event: SubmitEvent) {
 		event.preventDefault();
 		const text = newMessageText;
 		newMessageText = '';
-		await chat.postMessage(text);
+		await chat.createMessage(text);
 	}
 
 	async function loadOlder() {
@@ -48,13 +48,13 @@
 	{/if}
 {/if}
 
-<form onsubmit={postMessage}>
+<form onsubmit={createMessage}>
 	<input
 		data-testid="new-message-text"
 		placeholder="Message"
 		bind:value={newMessageText}
 	/>
-	<button data-testid="post-message" disabled={newMessageText.length === 0}>
+	<button data-testid="create-message" disabled={newMessageText.length === 0}>
 		Send
 	</button>
 </form>

@@ -173,9 +173,12 @@ export async function goBack(browser: WebdriverIO.Browser) {
 	await click(browser, 'back');
 }
 
-export async function postMessage(browser: WebdriverIO.Browser, text: string) {
+export async function createMessage(
+	browser: WebdriverIO.Browser,
+	text: string,
+) {
 	await fill(browser, 'new-message-text', text);
-	await click(browser, 'post-message');
+	await click(browser, 'create-message');
 }
 
 export async function editMessage(

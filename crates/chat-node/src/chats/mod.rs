@@ -91,7 +91,7 @@ pub enum ChatsEvent {
     rename_all_fields = "camelCase"
 )]
 pub enum ChatEvent {
-    MessagePosted {
+    MessageCreated {
         message: Message,
     },
     MessageEdited {
@@ -106,7 +106,7 @@ pub enum ChatEvent {
 impl ChatEvent {
     fn chat_id(&self) -> &ChatId {
         match self {
-            Self::MessagePosted { message } | Self::MessageEdited { message } => &message.chat_id,
+            Self::MessageCreated { message } | Self::MessageEdited { message } => &message.chat_id,
             Self::MessageDeleted { chat_id, .. } => chat_id,
         }
     }
@@ -206,9 +206,9 @@ impl ChatHandle {
         self.node.chats_store.message(self.id(), message_id).await
     }
 
-    pub async fn post_message(&self, text: String) -> anyhow::Result<MessageId> {
+    pub async fn create_message(&self, text: String) -> anyhow::Result<MessageId> {
         let message = MessageId(random_id());
-        self.publish(ChatOp::PostMessage {
+        self.publish(ChatOp::CreateMessage {
             message: message.clone(),
             text,
         })

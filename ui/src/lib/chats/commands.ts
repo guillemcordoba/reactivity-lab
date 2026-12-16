@@ -32,8 +32,8 @@ export const chatCommands = {
 	) => invoke<Message[]>('messages', { chatId, before, limit }),
 	message: (chatId: ChatId, messageId: MessageId) =>
 		invoke<Message | null>('message', { chatId, messageId }),
-	postMessage: (chatId: ChatId, text: string) =>
-		invoke<Message>('post_message', { chatId, text }),
+	createMessage: (chatId: ChatId, text: string) =>
+		invoke<Message>('create_message', { chatId, text }),
 	editMessage: (chatId: ChatId, messageId: MessageId, text: string) =>
 		invoke<Message>('edit_message', { chatId, messageId, text }),
 	deleteMessage: (chatId: ChatId, messageId: MessageId) =>

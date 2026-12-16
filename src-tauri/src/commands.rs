@@ -116,14 +116,14 @@ pub async fn message(
 }
 
 #[tauri::command]
-pub async fn post_message(
+pub async fn create_message(
     node: State<'_, Arc<Node>>,
     chat_id: ChatId,
     text: String,
 ) -> CommandResult<Message> {
     async {
         let chat_handle = node.chat(chat_id).await?;
-        let message_id = chat_handle.post_message(text).await?;
+        let message_id = chat_handle.create_message(text).await?;
         read_message(&chat_handle, &message_id).await
     }
     .await

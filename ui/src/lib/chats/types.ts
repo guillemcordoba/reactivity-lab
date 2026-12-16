@@ -25,6 +25,6 @@ export type ChatsEvent =
 	| { type: 'chatRemoved'; chatId: ChatId };
 
 export type ChatEvent =
-	| { type: 'messagePosted'; message: Message }
+	| { type: 'messageCreated'; message: Message }
 	| { type: 'messageEdited'; message: Message }
 	| { type: 'messageDeleted'; chatId: ChatId; messageId: MessageId };

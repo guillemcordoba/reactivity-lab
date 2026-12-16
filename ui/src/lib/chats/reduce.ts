@@ -27,7 +27,7 @@ export function byActivity(chats: ChatSummary[]): ChatSummary[] {
 /** A newest-first window of messages with one event applied. Applying the
  * same event twice changes nothing.
  *
- * A posted message older than the window's oldest is left out unless the
+ * A created message older than the window's oldest is left out unless the
  * window reaches the chat's first message: loading older messages is
  * anchored to the oldest one held, so holding it would skip the messages
  * between it and the rest of the window. */
@@ -37,7 +37,7 @@ export function reduceMessages(
 	reachesFirst: boolean,
 ): Message[] {
 	switch (event.type) {
-		case 'messagePosted':
+		case 'messageCreated':
 		case 'messageEdited': {
 			const { message } = event;
 			if (newestFirst.some(({ id }) => id === message.id))
