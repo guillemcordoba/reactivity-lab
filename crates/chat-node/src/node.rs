@@ -6,6 +6,7 @@ use std::sync::Arc;
 use p2panda::node::AckPolicy;
 use p2panda::{Credentials, NetworkId, VerifyingKey};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePool};
+use tokio::sync::Mutex;
 
 use crate::chats::store::ChatsStore;
 use crate::chats::topic::ChatTopic;
@@ -51,11 +52,16 @@ impl Node {
 
         let profiles_store = ProfilesStore::create(&db).await?;
         let chats_store = ChatsStore::create(&db).await?;
+        let apply_lock = Arc::<Mutex<()>>::default();
         let node = Arc::new(Self {
             me,
-            profile_topics: OpenTopics::new(p2p.clone(), profiles_store.clone()),
+            profile_topics: OpenTopics::new(
+                p2p.clone(),
+                profiles_store.clone(),
+                apply_lock.clone(),
+            ),
             profiles_store,
-            chat_topics: OpenTopics::new(p2p, chats_store.clone()),
+            chat_topics: OpenTopics::new(p2p, chats_store.clone(), apply_lock),
             chats_store,
         });
         node.open_my_profile().await?;

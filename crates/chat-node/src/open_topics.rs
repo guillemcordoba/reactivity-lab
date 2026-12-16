@@ -14,22 +14,27 @@ use crate::topic::Topic;
 pub(crate) struct OpenTopics<T: Topic> {
     p2p: Arc<p2panda::Node>,
     store: T::Store,
+    /// Shared with every other kind of topic and held while one operation is
+    /// applied, so that across all topics only one is applied at a time.
+    apply_lock: Arc<Mutex<()>>,
     open: Mutex<HashMap<p2panda::Topic, OpenTopic<T>>>,
 }
 
 struct OpenTopic<T: Topic> {
     publisher: StreamPublisher<T::Op>,
-    /// Held while one operation of this topic is applied, by the task that
-    /// reads the topic and by `publish`, so they never interleave.
-    apply_lock: Arc<Mutex<()>>,
     task: AbortHandle,
 }
 
 impl<T: Topic> OpenTopics<T> {
-    pub(crate) fn new(p2p: Arc<p2panda::Node>, store: T::Store) -> Self {
+    pub(crate) fn new(
+        p2p: Arc<p2panda::Node>,
+        store: T::Store,
+        apply_lock: Arc<Mutex<()>>,
+    ) -> Self {
         Self {
             p2p,
             store,
+            apply_lock,
             open: Mutex::default(),
         }
     }
@@ -43,18 +48,16 @@ impl<T: Topic> OpenTopics<T> {
         }
         let id = topic.id();
         let (publisher, operations) = self.p2p.stream::<T::Op>(id).await?;
-        let apply_lock = Arc::<Mutex<()>>::default();
         let task = tokio::spawn(apply_operations(
             operations,
             topic,
             self.store.clone(),
-            apply_lock.clone(),
+            self.apply_lock.clone(),
         ));
         open.insert(
             id,
             OpenTopic {
                 publisher,
-                apply_lock,
                 task: task.abort_handle(),
             },
         );
@@ -64,15 +67,15 @@ impl<T: Topic> OpenTopics<T> {
     /// Publishes `op` and applies it, so a read right after this returns
     /// sees the write. Fails if the topic is not open.
     pub(crate) async fn publish(&self, topic: &T, op: T::Op) -> anyhow::Result<()> {
-        let (publisher, apply_lock) = {
+        let publisher = {
             let open = self.open.lock().await;
             let open_topic = open
                 .get(&topic.id())
                 .ok_or_else(|| anyhow::anyhow!("{topic:?} is not open"))?;
-            (open_topic.publisher.clone(), open_topic.apply_lock.clone())
+            open_topic.publisher.clone()
         };
         let published = publisher.publish(op.clone()).await?.await?;
-        let _applying = apply_lock.lock().await;
+        let _applying = self.apply_lock.lock().await;
         topic.apply(&self.store, published.header(), &op).await
     }
 
