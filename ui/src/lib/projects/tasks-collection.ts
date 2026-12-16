@@ -1,7 +1,7 @@
 import type { SyncConfig } from '@tanstack/svelte-db';
 
 import { projectCommands } from './commands';
-import type { ProjectEvent, ProjectId, Task } from './types';
+import type { ProjectId, Task, TaskId } from './types';
 
 /** A task as held here: with the order it arrived in, which the queries
  * sort by. A live query is otherwise ordered by key, and task ids are
@@ -13,8 +13,9 @@ type SyncParams = Parameters<SyncConfig<TaskRow, string>['sync']>[0];
 /** Options for the one collection holding every task of every project this
  * node is in, keyed by task id. Its sync follows membership: it listens to
  * the projects handle and reads the projects, and for each joined project
- * listens to that project and loads its tasks. A project left is unlistened
- * and its tasks deleted. `utils` lets commands do the same at once. */
+ * listens to that project and then loads its tasks once. After that, an
+ * event only says which task changed, and that one task is read again: the
+ * frontend never interprets a change. `utils` lets commands do the same. */
 export function tasksCollectionOptions() {
 	let syncing: SyncParams | undefined;
 	const followed = new Map<ProjectId, Promise<() => void>>();
@@ -38,38 +39,32 @@ export function tasksCollectionOptions() {
 		params.write({ type: 'delete', key: taskId });
 	}
 
-	/** One event, or what a command returned as the event it will become. */
-	function apply(event: ProjectEvent) {
+	/** Reads one task again: writes it as it is now, or deletes it if it is
+	 * gone. */
+	async function reread(projectId: ProjectId, taskId: TaskId) {
+		const task = await projectCommands.task(projectId, taskId);
 		const params = syncing;
-		if (params === undefined) return;
+		if (params === undefined || !followed.has(projectId)) return;
 		params.begin();
-		if (event.type === 'taskUpserted') write(params, event.task);
-		else remove(params, event.taskId);
+		if (task) write(params, task);
+		else remove(params, taskId);
 		params.commit();
 	}
 
-	/** Writes a project's tasks as loaded, and deletes its rows that are
-	 * gone. */
-	async function load(projectId: ProjectId) {
+	/** Listens to the project first, then loads all its tasks once. */
+	async function follow(projectId: ProjectId) {
+		if (syncing === undefined || followed.has(projectId)) return;
+		const listening = projectCommands.listenToProject(projectId, ({ taskId }) =>
+			reread(projectId, taskId),
+		);
+		followed.set(projectId, listening);
+		await listening;
 		const tasks = await projectCommands.tasks(projectId);
 		const params = syncing;
 		if (params === undefined || !followed.has(projectId)) return;
-		const loaded = new Set(tasks.map(({ id }) => id));
 		params.begin();
-		for (const task of params.collection.toArray)
-			if (task.projectId === projectId && !loaded.has(task.id))
-				remove(params, task.id);
 		for (const task of tasks) write(params, task);
 		params.commit();
-	}
-
-	/** Listens to the project first, then loads its tasks. */
-	function follow(projectId: ProjectId): Promise<void> {
-		if (syncing === undefined || followed.has(projectId))
-			return Promise.resolve();
-		const listening = projectCommands.listenToProject(projectId, apply);
-		followed.set(projectId, listening);
-		return listening.then(() => load(projectId));
 	}
 
 	function unfollow(projectId: ProjectId) {
@@ -106,6 +101,6 @@ export function tasksCollectionOptions() {
 		id: 'tasks',
 		getKey: (task: TaskRow) => task.id,
 		sync: { sync },
-		utils: { apply, follow, unfollow },
+		utils: { reread, follow, unfollow },
 	};
 }

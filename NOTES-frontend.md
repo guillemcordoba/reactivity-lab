@@ -1,74 +1,45 @@
-# tanstack-db
+# tanstack-db-invalidate
 
-Shows the **patch** pattern (TanStack Query's `setQueryData`) with TanStack
-DB 1.0.0-rc.1.8 (`@tanstack/db`, `@tanstack/svelte-db`), normalized: one
-collection per entity type, and every list and count is a query over them.
+Stacked on `tanstack-db`. Shows **fine-grained invalidate**: the same
+normalized collections, membership following, live queries and
+components, but a project's events no longer say what changed, only which
+task did, and the frontend reads that one task again.
 
-## Collections: one row per entity
-
-| Collection | Holds | Fed by |
-|---|---|---|
-| `profilesStore.myProfile` | this node's profile (one row, or none) | `tauriCollectionOptions` |
-| `projectsStore.projects` | every joined project, by id | `tauriCollectionOptions` |
-| `projectsStore.tasks` | every task of every joined project, by task id | `tasksCollectionOptions` |
-
-Each is created once by the app's stores through a collection options
-creator, TanStack DB's documented way to give a collection its own sync.
-
-- `tauriCollectionOptions` (`ui/src/lib/tauri-collection.ts`, 113 lines):
-  while the collection syncs, it listens to one handle and, once listening,
-  loads; a load is a snapshot write, each event after it one sync write.
-- `tasksCollectionOptions` (`ui/src/lib/projects/tasks-collection.ts`,
-  111 lines) follows membership: it listens to the projects handle and
-  reads the projects, and for each joined project listens to
-  `project:<id>` and then loads that project's tasks, writing them and
-  deleting that project's rows that are gone. A project left is unlistened
-  and its rows deleted. Each task event becomes one sync write.
-- **Writes:** commands write what they returned into the right collection
-  through its `utils`, as sync writes, before resolving. Creating or
-  joining a project also follows it at once (`tasks.utils.follow`), and
-  leaving unfollows it.
-
-## Lists and counts are queries
-
-| Read | Query | Where |
-|---|---|---|
-| a project's tasks | `from tasks where projectId = id orderBy order` | `createLiveQueryCollection` in `ProjectStore` |
-| tasks per project | `from tasks groupBy projectId select count` | `createLiveQueryCollection` in `ProjectsStore` (`taskCounts`) |
-| a project's count | `from taskCounts where projectId = id` | `createLiveQueryCollection` in `ProjectStore` |
-| total | the `tasks` collection's row count | `useLiveQuery(projectsStore.tasks)` in the list |
-| greeting | two `useLiveQuery` results | `$derived` in the home page |
-
-The in-store queries use `createLiveQueryCollection` (core API, works
-outside components) and components consume them with `useLiveQuery`. The
-list reads each row's count from one `taskCounts` query, so no row needs a
-component of its own any more. `ProjectStore` is thin: its id, its two
-queries, its commands.
-
-## Compared with the previous version
-
-The previous `tanstack-db` had a collection per read: one per project's
-tasks, a `groupBy` count per project, and a total built as a `unionAll`
-over every project's collection, rebuilt whenever the list changed. Here
-there is one tasks collection, the total needs no rebuilding, and nothing
-holds the same task twice.
-
-Compared with Relay or Graphcache, where a mutation or subscription result
-needs an updater to say which lists an object joins or leaves: here no
-list exists as data, so there is no list-updater code. An added task is
-one row, and every query that matches it shows it.
-
-## What is awkward
-
-- A live query is ordered by key unless it has `orderBy`, and needs a
-  field for it: the tasks sync stores an `order` on each row, the order
-  it arrived in, which the project's query sorts by.
-- Following membership lives in the tasks collection's sync: it is the
-  one place that knows which projects to listen to.
-- Aggregates need a `groupBy`, so a project with no tasks has no count row
-  (read as 0).
-- Inserting a row a collection already has is an error, so a sync write
-  checks `collection.has(key)` to choose insert or update.
-- Events are assumed not to be lost.
+- **Backend (this branch only):** a `project:<id>` Tauri event carries
+  `{ taskId }`, the same for an added, changed or removed task. The base's
+  `task(project_id, task_id)` command returns that task as this node
+  has it now, or `null` if it is gone. Projects and profile events are
+  unchanged.
+- **Tasks sync:** per joined project, it listens first and then loads all
+  that project's tasks once. Each event then reads its one task again and
+  writes it, or deletes it if `task` returns `null`. The frontend never
+  interprets a change: no reducer for tasks.
+- **Writes:** each task command reads back the task it touched through the
+  same `reread`, rather than writing what the command returned. That is
+  one path for every change, including deletes (the read returns `null`),
+  at the cost of one more IPC call per write.
 
 The e2e spec passes (8 of 8 steps, three runs in a row).
+
+## Left out on purpose
+
+- **Batching:** a burst of events for one project costs one read each.
+  Worth adding (collect task ids for a tick, read them in one call) once
+  bursts are common, such as when a peer syncs many operations at once.
+- **Ordering per task id:** two reads of the same task can resolve out of
+  order, and an older read could then overwrite a newer one. Each read is
+  of the current state, so the next event fixes it; a per-id guard (keep
+  only the newest read's result) is worth adding if that window shows.
+- **No reducer for tasks** at all, so the frontend's types for events say
+  nothing about what changed.
+
+## Compared with `tanstack-db`
+
+| | `tanstack-db` (patch) | this branch |
+|---|---|---|
+| Event payload | the whole event (`taskUpserted` with the task, `taskRemoved`) | `{ taskId }` |
+| Frontend logic per event | upsert or delete by key | read one task, then write or delete |
+| Cost per change | none beyond the event | one IPC read of one task |
+| Backend | unchanged events | a narrower event, plus one command |
+
+Events are assumed not to be lost.

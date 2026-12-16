@@ -3,7 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 
 import type {
-	ProjectEvent,
+	TaskChanged,
 	ProjectId,
 	ProjectSummary,
 	ProjectsEvent,
@@ -38,9 +38,9 @@ export const projectCommands = {
 		listen<ProjectsEvent>('projects', ({ payload }) => handler(payload)),
 	listenToProject: (
 		projectId: ProjectId,
-		handler: (event: ProjectEvent) => void,
+		handler: (event: TaskChanged) => void,
 	) =>
-		listen<ProjectEvent>(`project:${projectId}`, ({ payload }) =>
+		listen<TaskChanged>(`project:${projectId}`, ({ payload }) =>
 			handler(payload),
 		),
 };

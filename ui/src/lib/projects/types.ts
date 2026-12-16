@@ -24,3 +24,7 @@ export type ProjectsEvent =
 export type ProjectEvent =
 	| { type: 'taskUpserted'; task: Task }
 	| { type: 'taskRemoved'; projectId: ProjectId; taskId: TaskId };
+
+/** A project's Tauri event on this branch: only which task changed, whether
+ * it was added, changed or removed. */
+export type TaskChanged = { taskId: TaskId };

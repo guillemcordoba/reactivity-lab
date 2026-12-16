@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use futures::{Stream, StreamExt};
 use projects_node::Node;
-use projects_node::projects::{ProjectId, ProjectsEvent};
+use projects_node::projects::{ProjectEvent, ProjectId, ProjectsEvent, TaskId};
 use serde::Serialize;
 use tauri::async_runtime::JoinHandle;
 use tauri::{AppHandle, Emitter};
@@ -48,6 +48,23 @@ async fn forward<E: Serialize + Clone>(
     }
 }
 
+/// What a project's Tauri event carries: only which task changed, whether
+/// it was added, changed or removed. The webview reads that task again.
+#[derive(Clone, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct TaskChanged {
+    task_id: TaskId,
+}
+
+impl From<ProjectEvent> for TaskChanged {
+    fn from(event: ProjectEvent) -> Self {
+        let task_id = match event {
+            ProjectEvent::TaskUpserted { task } => task.id,
+            ProjectEvent::TaskRemoved { task_id, .. } => task_id,
+        };
+        Self { task_id }
+    }
+}
 /// Tauri events go to every listener, so the backend cannot tell which
 /// projects the webview is looking at: it forwards the events of every
 /// project this node is in, from when it joins until it leaves.
@@ -69,7 +86,7 @@ impl ProjectForwarders {
         let forwarder = tauri::async_runtime::spawn(forward(
             self.app.clone(),
             project_handle(&project_id),
-            project.events(),
+            project.events().map(|event| event.map(TaskChanged::from)),
         ));
         self.forwarding.insert(project_id, forwarder);
     }

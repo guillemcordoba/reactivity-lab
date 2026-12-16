@@ -105,24 +105,23 @@ export class ProjectStore {
 		this.#projects.projects.utils.apply({ type: 'upsert', value: project });
 	}
 
+	// Each write reads back the one task it touched, the same way an event
+	// does: one path for every change, so a write never interprets what it
+	// changed either.
 	async addTask(text: string): Promise<TaskId> {
 		const task = await projectCommands.addTask(this.id, text);
-		this.#projects.tasks.utils.apply({ type: 'taskUpserted', task });
+		await this.#projects.tasks.utils.reread(this.id, task.id);
 		return task.id;
 	}
 
 	async updateTask(taskId: TaskId, text: string) {
-		const task = await projectCommands.updateTask(this.id, taskId, text);
-		this.#projects.tasks.utils.apply({ type: 'taskUpserted', task });
+		await projectCommands.updateTask(this.id, taskId, text);
+		await this.#projects.tasks.utils.reread(this.id, taskId);
 	}
 
 	async deleteTask(taskId: TaskId) {
-		const deleted = await projectCommands.deleteTask(this.id, taskId);
-		this.#projects.tasks.utils.apply({
-			type: 'taskRemoved',
-			projectId: this.id,
-			taskId: deleted,
-		});
+		await projectCommands.deleteTask(this.id, taskId);
+		await this.#projects.tasks.utils.reread(this.id, taskId);
 	}
 }
 
