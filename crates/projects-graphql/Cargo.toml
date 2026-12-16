@@ -1,0 +1,14 @@
+[package]
+name = "projects-graphql"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = { workspace = true }
+async-graphql = { workspace = true }
+projects-node = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+tempfile = "3"
+tokio = { workspace = true, features = ["rt-multi-thread"] }

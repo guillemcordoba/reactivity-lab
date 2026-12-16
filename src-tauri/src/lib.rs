@@ -1,5 +1,5 @@
-mod commands;
 mod events;
+mod graphql;
 
 use std::path::PathBuf;
 
@@ -31,23 +31,10 @@ pub fn run() {
             let config = node_config(app)?;
             let node = tauri::async_runtime::block_on(Node::spawn(config))?;
             events::forward_all_events(app.handle(), &node);
-            app.manage(node);
+            app.manage(projects_graphql::build_schema(node));
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![
-            commands::my_profile,
-            commands::set_my_profile,
-            commands::projects,
-            commands::create_project,
-            commands::join_project,
-            commands::leave_project,
-            commands::rename_project,
-            commands::tasks,
-            commands::task,
-            commands::add_task,
-            commands::update_task,
-            commands::delete_task,
-        ])
+        .invoke_handler(tauri::generate_handler![graphql::graphql,])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

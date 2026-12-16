@@ -21,3 +21,8 @@ e2e: build-e2e
 check:
     pnpm -F ui check
     pnpm -F e2e exec tsc -p tsconfig.json
+
+# regenerate the GraphQL schema file and the frontend's types from it
+codegen:
+    UPDATE_SCHEMA=1 cargo test -p projects-graphql schema_file_is_up_to_date
+    pnpm -F ui codegen

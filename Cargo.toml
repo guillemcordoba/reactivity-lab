@@ -1,9 +1,10 @@
 [workspace]
-members = ["crates/projects-node", "src-tauri"]
+members = ["crates/projects-node", "crates/projects-graphql", "src-tauri"]
 resolver = "2"
 
 [workspace.dependencies]
 anyhow = "1"
+async-graphql = { version = "7.2.1", default-features = false }
 futures = "0.3"
 rand = "0.9.2"
 serde = { version = "1", features = ["derive"] }
@@ -15,6 +16,7 @@ tokio-stream = { version = "0.1.17", features = ["sync"] }
 tracing = "0.1"
 
 projects-node = { path = "crates/projects-node" }
+projects-graphql = { path = "crates/projects-graphql" }
 
 # Same p2panda fork and rev as dash-chat, so lessons here carry over unchanged.
 p2panda = { git = "https://github.com/dash-chat/p2panda", rev = "5ba0bbcc62a419e2053d8518c96c54503d98a326" }
