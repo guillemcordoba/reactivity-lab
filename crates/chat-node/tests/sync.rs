@@ -2,7 +2,7 @@ use std::future::Future;
 use std::sync::Arc;
 use std::time::Duration;
 
-use chat_node::chats::{ChatEvent, ChatHandle, ChatsEvent, MessagesPage, SortKey};
+use chat_node::chats::{ChatEvent, ChatHandle, ChatsEvent, MessageId, MessagesPage, SortKey};
 use chat_node::profiles::{Profile, ProfileEvent};
 use chat_node::{Node, NodeConfig};
 use futures::StreamExt;
@@ -489,4 +489,65 @@ async fn leaving_closes_the_chat_and_rejoining_reopens_it() {
         (texts(&on_b).await == ["Before", "While away"]).then_some(())
     })
     .await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_page_of_refs_covers_the_same_range_as_a_page_of_messages() {
+    let dir = tempfile::tempdir().unwrap();
+    let node = spawn_node(&dir, "refs").await;
+    let chat_handle = node.create_chat("Busy".into()).await.unwrap();
+    for n in 1..=15 {
+        chat_handle.create_message(format!("m{n}")).await.unwrap();
+    }
+    for to in [
+        None,
+        chat_handle
+            .messages(None, None, Some(10))
+            .await
+            .unwrap()
+            .from,
+    ] {
+        let page = chat_handle
+            .messages(None, to.clone(), Some(10))
+            .await
+            .unwrap();
+        let refs = chat_handle.message_page(None, to, Some(10)).await.unwrap();
+        assert_eq!((&refs.from, &refs.to), (&page.from, &page.to));
+        let ids: Vec<&MessageId> = refs.refs.iter().map(|r| &r.id).collect();
+        let keys: Vec<&SortKey> = refs.refs.iter().map(|r| &r.sort_key).collect();
+        assert_eq!(ids, page.messages.iter().map(|m| &m.id).collect::<Vec<_>>());
+        assert_eq!(
+            keys,
+            page.messages
+                .iter()
+                .map(|m| &m.sort_key)
+                .collect::<Vec<_>>()
+        );
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn messages_are_read_by_id_across_chats() {
+    let dir = tempfile::tempdir().unwrap();
+    let node = spawn_node(&dir, "by-id").await;
+    let chores = node.create_chat("Chores".into()).await.unwrap();
+    let groceries = node.create_chat("Groceries".into()).await.unwrap();
+    let laundry = chores.create_message("Laundry".into()).await.unwrap();
+    let milk = groceries.create_message("Milk".into()).await.unwrap();
+    let gone = groceries.create_message("Gone".into()).await.unwrap();
+    groceries.delete_message(gone.clone()).await.unwrap();
+    let unknown = MessageId::from("not a message".to_string());
+
+    let mut texts: Vec<String> = node
+        .messages(&[laundry.clone(), milk.clone(), milk, gone, unknown])
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|message| message.text)
+        .collect();
+    texts.sort();
+    assert_eq!(texts, ["Laundry", "Milk"]);
+
+    node.leave_chat(chores.id().clone()).await.unwrap();
+    assert!(node.messages(&[laundry]).await.unwrap().is_empty());
 }

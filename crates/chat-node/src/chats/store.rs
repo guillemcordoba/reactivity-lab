@@ -253,6 +253,23 @@ impl ChatsStore {
         Ok(MessagesPage { from, to, messages })
     }
 
+    /// The ids go in as one JSON array: the SQL stays one static string.
+    pub(super) async fn messages_by_id(
+        &self,
+        message_ids: &[MessageId],
+    ) -> anyhow::Result<Vec<Message>> {
+        let ids = serde_json::to_string(message_ids)?;
+        let messages = sqlx::query_as(
+            "SELECT id, chat_id, text, created_version AS sort_key FROM messages
+             WHERE id IN (SELECT value FROM json_each(?1)) AND deleted = 0
+               AND chat_id IN (SELECT id FROM chats WHERE joined = 1)",
+        )
+        .bind(ids)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(messages)
+    }
+
     /// `None` if the message is not there or was deleted.
     pub(super) async fn message(
         &self,

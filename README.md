@@ -79,8 +79,8 @@ The domain API is the node and a handle per topic, built on demand:
 | Handle | Got from | Reads | Writes | `events()` |
 |---|---|---|---|---|
 | `ProfilesHandle` | `node.profiles()` | `my_profile()` | `set_my_profile(profile)` | `ProfileEvent`: `ProfileSet` |
-| `Node` | | `chats()` | `create_chat(name)`, `join_chat(id)`, `leave_chat(id)` | `chats_events()`, `ChatsEvent`: `ChatUpserted`, `ChatRemoved` |
-| `ChatHandle` | `node.chat(id)` | `summary()`, `messages(from, to, limit)`, `message(id)` | `rename`, `create_message`, `edit_message`, `delete_message` | `ChatEvent`: `MessageCreated`, `MessageEdited`, `MessageDeleted` |
+| `Node` | | `chats()`, `messages(ids)` | `create_chat(name)`, `join_chat(id)`, `leave_chat(id)` | `chats_events()`, `ChatsEvent`: `ChatUpserted`, `ChatRemoved` |
+| `ChatHandle` | `node.chat(id)` | `summary()`, `messages(from, to, limit)`, `message_page(from, to, limit)`, `message(id)` | `rename`, `create_message`, `edit_message`, `delete_message` | `ChatEvent`: `MessageCreated`, `MessageEdited`, `MessageDeleted` |
 
 - A `ChatSummary` is a chat's id, name and last message, so a chat list
   needs no read per chat. Any change to a chat's messages upserts its
@@ -119,9 +119,11 @@ Each has a `NOTES.md` with what it guarantees and what it costs.
 wrote, read back from the node in the command: `set_my_profile` returns the
 `Profile`; `create_chat`, `join_chat` and `rename_chat` the `ChatSummary`;
 `create_message` and `edit_message` the `Message`; `leave_chat` and
-`delete_message` the id they removed. `messages(chat_id, from,
-to, limit)` reads a range, and `message(chat_id, message_id)` one message, `null` if it
-is gone.
+`delete_message` the id they removed. `messages(chat_id, from, to, limit)`
+reads a range, `get_message_page` the same range with `{ id, sortKey }` refs
+in place of the messages, `get_messages(message_ids)` messages by id across
+chats (ids are unique; missing or deleted ones are left out), and
+`message(chat_id, message_id)` one message, `null` if it is gone.
 
 `src-tauri/src/events.rs` forwards every handle's events to the webview as
 Tauri events, one name per handle: `profiles`, `chats` and `chat:<id>`, with

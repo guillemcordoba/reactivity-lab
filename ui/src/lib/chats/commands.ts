@@ -9,6 +9,7 @@ import type {
 	ChatsEvent,
 	Message,
 	MessageId,
+	MessageRefsPage,
 	MessagesPage,
 	MessagesRange,
 } from './types';
@@ -36,6 +37,15 @@ export const chatCommands = {
 	) => invoke<MessagesPage>('messages', { chatId, from, to, limit }),
 	message: (chatId: ChatId, messageId: MessageId) =>
 		invoke<Message | null>('message', { chatId, messageId }),
+	/** The same range as `messages`, with refs in place of the messages. */
+	getMessagePage: (
+		chatId: ChatId,
+		{ from = null, to = null, limit = null }: MessagesRange,
+	) => invoke<MessageRefsPage>('get_message_page', { chatId, from, to, limit }),
+	/** The messages with these ids, in any chat this node is in; missing or
+	 * deleted ones are left out. */
+	getMessages: (messageIds: MessageId[]) =>
+		invoke<Message[]>('get_messages', { messageIds }),
 	createMessage: (chatId: ChatId, text: string) =>
 		invoke<Message>('create_message', { chatId, text }),
 	editMessage: (chatId: ChatId, messageId: MessageId, text: string) =>

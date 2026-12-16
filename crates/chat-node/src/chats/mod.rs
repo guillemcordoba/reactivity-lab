@@ -90,6 +90,24 @@ impl SortKey {
     }
 }
 
+/// Which message a page holds, and where it sorts.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MessageRef {
+    pub id: MessageId,
+    pub sort_key: SortKey,
+}
+
+/// A `MessagesPage` with refs in place of its messages: which messages a
+/// range holds, for a frontend that reads each message apart.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MessageRefsPage {
+    pub from: Option<SortKey>,
+    pub to: Option<SortKey>,
+    pub refs: Vec<MessageRef>,
+}
+
 /// The messages of a chat whose sort keys fall in `[from, to)`, newest first:
 /// `from` inclusive, `to` exclusive, `None` open. A page read up to where the
 /// last one starts (or from where it ends) covers the chat next to it with no
@@ -187,6 +205,13 @@ impl Node {
         Ok(self.chat_handle(ChatTopic(chat_id)))
     }
 
+    /// The messages with these ids, in any chat this node is in: message ids
+    /// are unique across chats. One that is missing, deleted or in a chat
+    /// this node left is left out. In no particular order.
+    pub async fn messages(&self, message_ids: &[MessageId]) -> anyhow::Result<Vec<Message>> {
+        self.chats_store.messages_by_id(message_ids).await
+    }
+
     pub fn chats_events(&self) -> BroadcastStream<ChatsEvent> {
         self.chats_store.chats_events()
     }
@@ -240,6 +265,24 @@ impl ChatHandle {
             .chats_store
             .messages(self.id(), from, to, limit)
             .await
+    }
+
+    /// The same range as `messages`, with refs in place of the messages.
+    pub async fn message_page(
+        &self,
+        from: Option<SortKey>,
+        to: Option<SortKey>,
+        limit: Option<u32>,
+    ) -> anyhow::Result<MessageRefsPage> {
+        let MessagesPage { from, to, messages } = self.messages(from, to, limit).await?;
+        let refs = messages
+            .into_iter()
+            .map(|message| MessageRef {
+                id: message.id,
+                sort_key: message.sort_key,
+            })
+            .collect();
+        Ok(MessageRefsPage { from, to, refs })
     }
 
     /// `None` if there is no such message, or it was deleted.

@@ -45,3 +45,13 @@ export interface MessagesRange {
 	to?: SortKey | null;
 	limit?: number | null;
 }
+
+/** Which message a page holds, and where it sorts. */
+export type MessageRef = Pick<Message, 'id' | 'sortKey'>;
+
+/** A `MessagesPage` with refs in place of its messages. */
+export interface MessageRefsPage {
+	from: SortKey | null;
+	to: SortKey | null;
+	refs: MessageRef[];
+}

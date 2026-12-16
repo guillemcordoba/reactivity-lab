@@ -7,7 +7,7 @@ use std::sync::Arc;
 use anyhow::anyhow;
 use chat_node::Node;
 use chat_node::chats::{
-    ChatHandle, ChatId, ChatSummary, Message, MessageId, MessagesPage, SortKey,
+    ChatHandle, ChatId, ChatSummary, Message, MessageId, MessageRefsPage, MessagesPage, SortKey,
 };
 use chat_node::profiles::Profile;
 use tauri::State;
@@ -103,6 +103,33 @@ pub async fn messages(
     }
     .await
     .map_err(stringify)
+}
+
+/// The same range as `messages`, with refs in place of the messages.
+#[tauri::command]
+pub async fn get_message_page(
+    node: State<'_, Arc<Node>>,
+    chat_id: ChatId,
+    from: Option<SortKey>,
+    to: Option<SortKey>,
+    limit: Option<u32>,
+) -> CommandResult<MessageRefsPage> {
+    async {
+        let chat_handle = node.chat(chat_id).await?;
+        chat_handle.message_page(from, to, limit).await
+    }
+    .await
+    .map_err(stringify)
+}
+
+/// The messages with these ids, in any chat this node is in; missing or
+/// deleted ones are left out.
+#[tauri::command]
+pub async fn get_messages(
+    node: State<'_, Arc<Node>>,
+    message_ids: Vec<MessageId>,
+) -> CommandResult<Vec<Message>> {
+    node.messages(&message_ids).await.map_err(stringify)
 }
 
 /// One message as this node has it now, `None` if there is no such message
