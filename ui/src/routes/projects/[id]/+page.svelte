@@ -3,32 +3,34 @@
 	import { page } from '$app/state';
 	import RenameProject from '$lib/components/RenameProject.svelte';
 	import Tasks from '$lib/components/Tasks.svelte';
-	import { appStore } from '$lib/store';
-	import type { ProjectId } from '$lib/types';
+	import { getProjectsStore } from '$lib/projects/store';
+	import type { ProjectId } from '$lib/projects/types';
 
+	const projectsStore = getProjectsStore();
+	const projects = projectsStore.projects;
 	const projectId = $derived(page.params.id as ProjectId);
-	const projects = appStore.projects();
-	const project = $derived(
-		projects.current?.find(project => project.id === projectId),
+	const project = $derived(projectsStore.project(projectId));
+	const summary = $derived(
+		projects.current?.find(summary => summary.id === projectId),
 	);
 
 	async function leave() {
-		await appStore.leaveProject(projectId);
+		await projectsStore.leaveProject(projectId);
 		await goto('/');
 	}
 </script>
 
 <a data-testid="back" href="/">← Projects</a>
 
-{#if projects.current !== undefined && project === undefined}
+{#if projects.current !== undefined && summary === undefined}
 	<p data-testid="not-in-project">You are not in this project</p>
 {:else}
-	<h1 data-testid="project-name">{project?.name || 'Untitled'}</h1>
+	<h1 data-testid="project-name">{summary?.name || 'Untitled'}</h1>
 	<p>Id to join with: <code data-testid="project-id">{projectId}</code></p>
 
-	<RenameProject {projectId} name={project?.name ?? ''} />
+	<RenameProject {project} name={summary?.name ?? ''} />
 
-	<Tasks {projectId} />
+	<Tasks {project} />
 
 	<button data-testid="leave-project" onclick={leave}>Leave project</button>
 {/if}

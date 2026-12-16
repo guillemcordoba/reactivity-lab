@@ -1,12 +1,9 @@
 <script lang="ts">
-	import { appStore } from '$lib/store';
-	import type { ProjectId } from '$lib/types';
+	import type { ProjectStore } from '$lib/projects/store';
 
 	import TaskRow from './TaskRow.svelte';
 
-	let { projectId }: { projectId: ProjectId } = $props();
-
-	const tasks = $derived(appStore.tasks(projectId));
+	let { project }: { project: ProjectStore } = $props();
 
 	let newTaskText = $state('');
 
@@ -14,7 +11,7 @@
 		event.preventDefault();
 		const text = newTaskText;
 		newTaskText = '';
-		await appStore.addTask(projectId, text);
+		await project.addTask(text);
 	}
 </script>
 
@@ -28,16 +25,16 @@
 	>
 </form>
 
-{#if tasks.error !== undefined}
-	<p role="alert">{String(tasks.error)}</p>
-{:else if tasks.current === undefined}
+{#if project.tasks.error !== undefined}
+	<p role="alert">{String(project.tasks.error)}</p>
+{:else if project.tasks.current === undefined}
 	<p>Loading…</p>
-{:else if tasks.current.length === 0}
+{:else if project.tasks.current.length === 0}
 	<p data-testid="no-tasks">No tasks yet</p>
 {:else}
 	<ul>
-		{#each tasks.current as task (task.id)}
-			<TaskRow {task} />
+		{#each project.tasks.current as task (task.id)}
+			<TaskRow {project} {task} />
 		{/each}
 	</ul>
 {/if}

@@ -1,8 +1,7 @@
 <script lang="ts">
-	import { appStore } from '$lib/store';
-	import type { ProjectId } from '$lib/types';
+	import type { ProjectStore } from '$lib/projects/store';
 
-	let { projectId, name }: { projectId: ProjectId; name: string } = $props();
+	let { project, name }: { project: ProjectStore; name: string } = $props();
 
 	let draft = $state<string>();
 
@@ -11,7 +10,7 @@
 		if (draft === undefined) return;
 		const newName = draft;
 		draft = undefined;
-		await appStore.renameProject(projectId, newName);
+		await project.rename(newName);
 	}
 </script>
 

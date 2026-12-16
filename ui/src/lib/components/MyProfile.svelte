@@ -1,7 +1,8 @@
 <script lang="ts">
-	import { appStore } from '$lib/store';
+	import { getProfilesStore } from '$lib/profiles/store';
 
-	const myProfile = appStore.myProfile();
+	const profilesStore = getProfilesStore();
+	const myProfile = profilesStore.myProfile;
 
 	let draft = $state<string>();
 
@@ -10,7 +11,7 @@
 		if (draft === undefined) return;
 		const name = draft;
 		draft = undefined;
-		await appStore.setMyProfile({ name });
+		await profilesStore.setMyProfile({ name });
 	}
 </script>
 

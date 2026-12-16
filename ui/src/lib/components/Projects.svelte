@@ -1,8 +1,9 @@
 <script lang="ts">
-	import { appStore } from '$lib/store';
-	import type { ProjectId } from '$lib/types';
+	import { getProjectsStore } from '$lib/projects/store';
+	import type { ProjectId } from '$lib/projects/types';
 
-	const projects = appStore.projects();
+	const projectsStore = getProjectsStore();
+	const projects = projectsStore.projects;
 
 	let newProjectName = $state('');
 	let projectIdToJoin = $state('');
@@ -11,14 +12,14 @@
 		event.preventDefault();
 		const name = newProjectName;
 		newProjectName = '';
-		await appStore.createProject(name);
+		await projectsStore.createProject(name);
 	}
 
 	async function joinProject(event: SubmitEvent) {
 		event.preventDefault();
 		const projectId = projectIdToJoin as ProjectId;
 		projectIdToJoin = '';
-		await appStore.joinProject(projectId);
+		await projectsStore.joinProject(projectId);
 	}
 </script>
 

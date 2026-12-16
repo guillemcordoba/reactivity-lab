@@ -92,16 +92,54 @@ Each has a `NOTES.md` with what it guarantees and what it costs.
 
 ## Frontend
 
-`src-tauri` has thin commands over the handles. TypeScript types are written
-by hand in `ui/src/lib/types.ts`.
+`src-tauri` has thin commands over the handles. A write returns what it
+wrote, read back from the node in the command (the node already guarantees
+that a write is readable as soon as it returns): `set_my_profile` returns
+the `Profile`, `create_project`, `join_project` and `rename_project` the
+`ProjectSummary`, `add_task` and `update_task` the `Task`, and
+`leave_project` and `delete_task` the id they removed. The handles' API is
+unchanged.
 
-Components only use `AppStore` (`ui/src/lib/store/app-store.ts`). Reads return
-a `Query<T>` with `current` and `error`. `ui/src/lib/store/index.ts` picks the
-implementation, and that is the line each frontend branch changes.
+Each feature is a folder in `ui/src/lib`, importable on its own:
+`profiles/` and `projects/` never import each other.
 
-Without a frontend branch, reads fetch once and never update. The e2e spec is
-expected to fail there, at the first step that needs a change to show up by
-itself.
+```
+ui/src/lib/profiles/
+  types.ts        hand-written mirrors of the Rust types
+  commands.ts     its Tauri commands, typed
+  store.ts        the store interfaces, and a Svelte context per store
+  <pattern>.ts    createProfilesStore(): what each branch implements
+ui/src/lib/projects/
+  types.ts  commands.ts  store.ts  <pattern>.ts
+```
+
+There are three stores, one per Rust handle:
+
+| Store | Mirrors | Reads | Writes |
+|---|---|---|---|
+| `ProfilesStore` | `ProfilesHandle` | `myProfile` | `setMyProfile` |
+| `ProjectsStore` | the node's project methods | `projects`, `project(id)` | `createProject`, `joinProject`, `leaveProject` |
+| `ProjectStore` | `ProjectHandle` | `tasks` | `rename`, `addTask`, `updateTask`, `deleteTask` |
+
+`+layout.svelte` creates the profiles and projects stores and puts each in
+its own context. `projectsStore.project(id)` returns the same `ProjectStore`
+for the same project until this node leaves it, and the project page passes
+it down as a prop.
+
+A store never races its own state: when one of its writes resolves, what
+it wrote is already in the store's reads. The write applies what the
+command returned to the store's state before resolving, and the event that
+announces the same change a moment later applies it again, which changes
+nothing. The frontend holds no versions, so a returned value applied after
+a newer peer event for the same object overwrites it until that object's
+next event.
+
+What a read is depends on the branch: each exposes reads in its own
+library's native type, so the components differ per branch too. On this
+branch a read is `FetchedOnce`, a runes class with `current` and `error`,
+fetched the first time it is read and never again. Only this node's own
+writes reach it, so the e2e spec is expected to fail here at the first
+step that needs a peer's change to show up by itself.
 
 | Branch | Frontend | Transport |
 |---|---|---|

@@ -1,8 +1,8 @@
 <script lang="ts">
-	import { appStore } from '$lib/store';
-	import type { Task } from '$lib/types';
+	import type { ProjectStore } from '$lib/projects/store';
+	import type { Task } from '$lib/projects/types';
 
-	let { task }: { task: Task } = $props();
+	let { project, task }: { project: ProjectStore; task: Task } = $props();
 
 	let draft = $state<string>();
 
@@ -11,7 +11,7 @@
 		if (draft === undefined) return;
 		const text = draft;
 		draft = undefined;
-		await appStore.updateTask(task.projectId, task.id, text);
+		await project.updateTask(task.id, text);
 	}
 </script>
 
@@ -23,7 +23,7 @@
 		</button>
 		<button
 			data-testid="delete-task"
-			onclick={() => appStore.deleteTask(task.projectId, task.id)}
+			onclick={() => project.deleteTask(task.id)}
 		>
 			Delete
 		</button>

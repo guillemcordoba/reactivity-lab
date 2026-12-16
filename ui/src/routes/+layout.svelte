@@ -1,5 +1,15 @@
 <script lang="ts">
+	import { createProfilesStore } from '$lib/profiles/fetch-once.svelte';
+	import { setProfilesStore } from '$lib/profiles/store';
+	import { createProjectsStore } from '$lib/projects/fetch-once.svelte';
+	import { setProjectsStore } from '$lib/projects/store';
+
 	let { children } = $props();
+
+	// Each feature's store, created once for the app. A component reaches only
+	// the stores it uses, through their contexts.
+	setProfilesStore(createProfilesStore());
+	setProjectsStore(createProjectsStore());
 </script>
 
 <main>
