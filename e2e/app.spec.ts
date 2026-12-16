@@ -9,7 +9,7 @@ function numbered(from: number, to: number): string[] {
 }
 
 /** The same spec runs on every branch: only the reactivity pattern behind the
- * UI changes. Steps run in order and share the two agents. A chat shows 20
+ * UI changes. Steps run in order and share the two agents. A chat shows 10
  * messages a page. */
 describe('profile, chats and messages', () => {
 	const aliceDir = freshDataDir('alice');
@@ -56,18 +56,18 @@ describe('profile, chats and messages', () => {
 		await ui.openChat(alice.browser, 'Groceries');
 		groceriesId = await ui.chatId(alice.browser);
 		await ui.expectMessages(alice.browser, []);
-		for (const text of numbered(1, 25)) {
+		for (const text of numbered(1, 12)) {
 			await ui.createMessage(alice.browser, text);
 		}
-		await ui.expectNewestMessages(alice.browser, numbered(6, 25));
+		await ui.expectNewestMessages(alice.browser, numbered(3, 12));
 		await ui.loadOlderUntil(alice.browser, 'm1');
-		await ui.expectMessages(alice.browser, numbered(1, 25));
+		await ui.expectMessages(alice.browser, numbered(1, 12));
 	});
 
 	it('edits and deletes messages', async () => {
-		await ui.editMessage(alice.browser, 'm25', 'm25 edited');
-		await ui.deleteMessage(alice.browser, 'm24');
-		await ui.expectNewestMessages(alice.browser, ['m22', 'm23', 'm25 edited']);
+		await ui.editMessage(alice.browser, 'm12', 'm12 edited');
+		await ui.deleteMessage(alice.browser, 'm11');
+		await ui.expectNewestMessages(alice.browser, ['m9', 'm10', 'm12 edited']);
 	});
 
 	it('syncs chats to a peer that joins them by id, history included', async () => {
@@ -78,24 +78,24 @@ describe('profile, chats and messages', () => {
 		await ui.expectChats(bob.browser, ['Groceries', 'Chores']);
 
 		await ui.openChat(bob.browser, 'Groceries');
-		const history = [...numbered(1, 23), 'm25 edited'];
-		await ui.expectNewestMessages(bob.browser, history.slice(-20));
+		const history = [...numbered(1, 10), 'm12 edited'];
+		await ui.expectNewestMessages(bob.browser, history.slice(-10));
 		await ui.loadOlderUntil(bob.browser, 'm1');
 		await ui.expectMessages(bob.browser, history);
 	});
 
 	it("shows a peer's messages, edits and deletes without any interaction", async () => {
 		await ui.createMessage(alice.browser, 'Hello Bob');
-		await ui.expectNewestMessages(bob.browser, ['m25 edited', 'Hello Bob']);
+		await ui.expectNewestMessages(bob.browser, ['m12 edited', 'Hello Bob']);
 
 		await ui.editMessage(alice.browser, 'Hello Bob', 'Hello Bob!');
-		await ui.expectNewestMessages(bob.browser, ['m25 edited', 'Hello Bob!']);
+		await ui.expectNewestMessages(bob.browser, ['m12 edited', 'Hello Bob!']);
 
 		await ui.createMessage(bob.browser, 'Hi Alice');
 		await ui.expectNewestMessages(alice.browser, ['Hello Bob!', 'Hi Alice']);
 
 		await ui.deleteMessage(alice.browser, 'Hello Bob!');
-		await ui.expectNewestMessages(bob.browser, ['m25 edited', 'Hi Alice']);
+		await ui.expectNewestMessages(bob.browser, ['m12 edited', 'Hi Alice']);
 
 		await ui.renameChat(bob.browser, 'Weekly groceries');
 		await ui.expectChatName(alice.browser, 'Weekly groceries');

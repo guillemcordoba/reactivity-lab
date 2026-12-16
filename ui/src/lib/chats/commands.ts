@@ -11,7 +11,7 @@ import type {
 	MessageId,
 } from './types';
 
-export const MESSAGES_PER_PAGE = 20;
+export const MESSAGES_PER_PAGE = 10;
 
 /** The chat commands in src-tauri/src/commands.rs, typed, and the events the
  * backend forwards for the chats and chat handles. */

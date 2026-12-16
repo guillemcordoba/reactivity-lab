@@ -157,7 +157,7 @@ own context; they live as long as the app. `chatsStore.chat(id)` returns the
 same `ChatStore` for the same chat until this node leaves it, and the chat
 page passes it down as a prop. A read is `undefined` until loaded.
 
-A `ChatStore` holds a window of messages: the newest page (20 messages),
+A `ChatStore` holds a window of messages: the newest page (10 messages),
 and each older page loaded since with "Load older", anchored to the oldest
 message held. How a branch keeps that window live is the point of the lab:
 each branch's `NOTES-frontend.md` says how paging and live updates combine
@@ -210,7 +210,7 @@ The e2e spec (`e2e/app.spec.ts`) runs two instances, Alice and Bob, on a
 network of their own:
 
 1. Alice creates her profile and renames it, and creates two chats.
-2. Alice creates 25 messages, sees the newest 20, and loads the older ones.
+2. Alice creates 12 messages, sees the newest 10, and loads the older ones.
 3. Alice edits and deletes messages.
 4. Bob joins both chats by id, sees the newest page of the history and
    loads the rest.

@@ -21,13 +21,21 @@ async function click(browser: WebdriverIO.Browser, testId: string) {
 	await button.click();
 }
 
+/** Every element's text in one WebDriver call rather than one per element:
+ * the WebDriver plugin has crashed the app (heap corruption inside its
+ * script evaluation) under the hundreds of calls a long list polled
+ * element by element makes. */
 async function texts(
 	browser: WebdriverIO.Browser,
 	testId: string,
 ): Promise<string[]> {
-	return browser
-		.$$(`[data-testid="${testId}"]`)
-		.map(element => element.getText());
+	return browser.execute(
+		selector =>
+			Array.from(document.querySelectorAll(selector), element =>
+				(element.textContent ?? '').trim(),
+			),
+		`[data-testid="${testId}"]`,
+	);
 }
 
 /** Waits for the texts to match, without any interaction: this is where
