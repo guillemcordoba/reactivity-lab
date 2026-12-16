@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { ProjectStore } from '$lib/projects/store';
+	import type { ProjectStore } from '$lib/projects/store.svelte';
 
 	import TaskRow from './TaskRow.svelte';
 
@@ -25,15 +25,13 @@
 	>
 </form>
 
-{#if project.tasks.error !== undefined}
-	<p role="alert">{String(project.tasks.error)}</p>
-{:else if project.tasks.current === undefined}
+{#if project.tasks === undefined}
 	<p>Loading…</p>
-{:else if project.tasks.current.length === 0}
+{:else if project.tasks.length === 0}
 	<p data-testid="no-tasks">No tasks yet</p>
 {:else}
 	<ul>
-		{#each project.tasks.current as task (task.id)}
+		{#each project.tasks as task (task.id)}
 			<TaskRow {project} {task} />
 		{/each}
 	</ul>

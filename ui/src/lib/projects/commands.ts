@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 
-import { type Missed, listenToHandle } from '$lib/events';
+import { listen } from '@tauri-apps/api/event';
 
 import type {
 	ProjectEvent,
@@ -32,10 +32,13 @@ export const projectCommands = {
 	deleteTask: (projectId: ProjectId, taskId: TaskId) =>
 		invoke<TaskId>('delete_task', { projectId, taskId }),
 
-	listenToProjects: (handler: (event: ProjectsEvent | Missed) => void) =>
-		listenToHandle('projects', handler),
+	listenToProjects: (handler: (event: ProjectsEvent) => void) =>
+		listen<ProjectsEvent>('projects', ({ payload }) => handler(payload)),
 	listenToProject: (
 		projectId: ProjectId,
-		handler: (event: ProjectEvent | Missed) => void,
-	) => listenToHandle(`project:${projectId}`, handler),
+		handler: (event: ProjectEvent) => void,
+	) =>
+		listen<ProjectEvent>(`project:${projectId}`, ({ payload }) =>
+			handler(payload),
+		),
 };

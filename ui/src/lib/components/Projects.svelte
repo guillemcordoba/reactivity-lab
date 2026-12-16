@@ -1,10 +1,9 @@
 <script lang="ts">
 	import { count } from '$lib/count';
-	import { getProjectsStore } from '$lib/projects/store';
+	import { getProjectsStore } from '$lib/projects/store.svelte';
 	import type { ProjectId } from '$lib/projects/types';
 
 	const projectsStore = getProjectsStore();
-	const projects = projectsStore.projects;
 
 	let newProjectName = $state('');
 	let projectIdToJoin = $state('');
@@ -46,15 +45,13 @@
 	</button>
 </form>
 
-{#if projects.error !== undefined}
-	<p role="alert">{String(projects.error)}</p>
-{:else if projects.current === undefined}
+{#if projectsStore.projects === undefined}
 	<p>Loading…</p>
-{:else if projects.current.length === 0}
+{:else if projectsStore.projects.length === 0}
 	<p data-testid="no-projects">No projects yet</p>
 {:else}
 	<ul>
-		{#each projects.current as project (project.id)}
+		{#each projectsStore.projects as project (project.id)}
 			{@const taskCount = projectsStore.project(project.id).taskCount}
 			<li>
 				<a data-testid="project-link" href="/projects/{project.id}">
@@ -69,7 +66,7 @@
 	{#if projectsStore.totalTasks !== undefined}
 		<p data-testid="projects-total">
 			{count(projectsStore.totalTasks, 'task')} across {count(
-				projects.current.length,
+				projectsStore.projects.length,
 				'project',
 			)}
 		</p>

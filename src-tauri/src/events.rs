@@ -19,33 +19,20 @@ fn project_handle(project_id: &ProjectId) -> String {
     format!("project:{project_id}")
 }
 
-/// What goes out under a handle's event name: one of its events, or
-/// `{ "type": "missed" }` when it fell behind and dropped some, so that
-/// whatever a reader holds must be loaded again.
-#[derive(Clone, Serialize)]
-#[serde(untagged)]
-enum Payload<E> {
-    Event(E),
-    Missed(Missed),
-}
-
-#[derive(Clone, Serialize)]
-#[serde(tag = "type", rename_all = "camelCase")]
-enum Missed {
-    Missed,
-}
-
-/// Emits a handle's event under the handle's own name.
+/// Emits a handle's event under the handle's own name. Events are assumed
+/// not to be lost: a handle that falls behind only logs it.
 fn emit<E: Serialize + Clone>(
     app: &AppHandle,
     handle: &str,
     event: Result<E, BroadcastStreamRecvError>,
 ) {
-    let payload = match event {
-        Ok(event) => Payload::Event(event),
-        Err(BroadcastStreamRecvError::Lagged(_)) => Payload::Missed(Missed::Missed),
+    let event = match event {
+        Ok(event) => event,
+        Err(BroadcastStreamRecvError::Lagged(missed)) => {
+            return tracing::error!(handle, missed, "events were dropped");
+        }
     };
-    if let Err(err) = app.emit(handle, payload) {
+    if let Err(err) = app.emit(handle, event) {
         tracing::error!(%err, handle, "failed to emit event");
     }
 }

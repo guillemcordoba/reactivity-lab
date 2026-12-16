@@ -1,6 +1,6 @@
 import { invoke } from '@tauri-apps/api/core';
 
-import { type Missed, listenToHandle } from '$lib/events';
+import { listen } from '@tauri-apps/api/event';
 
 import type { Profile, ProfileEvent } from './types';
 
@@ -10,6 +10,6 @@ export const profileCommands = {
 	myProfile: () => invoke<Profile | null>('my_profile'),
 	setMyProfile: (profile: Profile) =>
 		invoke<Profile>('set_my_profile', { profile }),
-	listenToProfiles: (handler: (event: ProfileEvent | Missed) => void) =>
-		listenToHandle('profiles', handler),
+	listenToProfiles: (handler: (event: ProfileEvent) => void) =>
+		listen<ProfileEvent>('profiles', ({ payload }) => handler(payload)),
 };

@@ -1,5 +1,5 @@
 <script lang="ts">
-	import type { ProjectStore } from '$lib/projects/store';
+	import type { ProjectStore } from '$lib/projects/store.svelte';
 	import type { Task } from '$lib/projects/types';
 
 	let { project, task }: { project: ProjectStore; task: Task } = $props();

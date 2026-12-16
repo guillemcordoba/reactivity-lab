@@ -102,89 +102,83 @@ unchanged.
 
 `src-tauri/src/events.rs` forwards every handle's events to the webview as
 Tauri events, one name per handle: `profiles`, `projects` and
-`project:<id>`. The payload is one of the handle's events, or
-`{ "type": "missed" }` when the handle fell behind and dropped some. Tauri
-events go to every listener, so it forwards the events of every project
-this node is in, starting a forwarder when a project is joined and
-stopping it when the project is left. Each feature's `commands.ts` has a
-typed listener per handle (`listenToProfiles`, `listenToProjects`,
-`listenToProject(id)`), built on `ui/src/lib/events.ts`.
+`project:<id>`, with the handle's event as the payload. Tauri events go to
+every listener, so it forwards the events of every project this node is
+in, starting a forwarder when a project is joined and stopping it when the
+project is left. Each feature's `commands.ts` has a typed listener per
+handle (`listenToProfiles`, `listenToProjects`, `listenToProject(id)`).
 
-Every live read starts the same way: `listen` to its handle, and only once
-that resolves, load the read with `invoke`, so no event falls in between.
-It stops listening when nothing reads it any more, and keeps only the
-latest load's result if two overlap. Then each branch shows one of two
-patterns:
-
-- **Invalidate** (TanStack Query's `invalidateQueries`): any event loads
-  the read again, and the payload is ignored. A write awaits the command
-  and then a load, so when it resolves, what it wrote is in the read.
-- **Patch** (TanStack Query's `setQueryData`): once loaded, each event is
-  applied to the held value, as an upsert or a removal by id, so applying
-  it twice changes nothing. A `missed` event, or one that arrives before
-  the first load, loads again. A write applies what its command returned,
-  as the event it will become, before resolving.
+Events are assumed not to be lost. A handle that falls too far behind
+drops events; the backend only logs it, and the frontend does not recover.
 
 Each feature is a folder in `ui/src/lib`, importable on its own:
 `profiles/` and `projects/` never import each other.
 
 ```
 ui/src/lib/profiles/
-  types.ts        hand-written mirrors of the Rust types
-  commands.ts     its Tauri commands, typed
-  store.ts        the store interfaces, and a Svelte context per store
-  <pattern>.ts    createProfilesStore(): what each branch implements
+  types.ts          hand-written mirrors of the Rust types
+  commands.ts       its Tauri commands and event listener, typed
+  store.svelte.ts   ProfilesStore, and its Svelte context
 ui/src/lib/projects/
-  types.ts  commands.ts  store.ts  <pattern>.ts
+  types.ts  commands.ts  store.svelte.ts
+  patch.ts          applies an event to a list: an upsert or a removal by id
 ```
 
-There are three stores, one per Rust handle:
+There are three stores, one per Rust handle, each a plain class:
 
 | Store | Mirrors | Reads | Writes |
 |---|---|---|---|
 | `ProfilesStore` | `ProfilesHandle` | `myProfile` | `setMyProfile` |
-| `ProjectsStore` | the node's project methods | `projects`, `project(id)` | `createProject`, `joinProject`, `leaveProject` |
-| `ProjectStore` | `ProjectHandle` | `tasks` | `rename`, `addTask`, `updateTask`, `deleteTask` |
+| `ProjectsStore` | the node's project methods | `projects`, `project(id)`, `totalTasks` | `createProject`, `joinProject`, `leaveProject` |
+| `ProjectStore` | `ProjectHandle` | `tasks`, `taskCount` | `rename`, `addTask`, `updateTask`, `deleteTask` |
 
 `+layout.svelte` creates the profiles and projects stores and puts each in
-its own context. `projectsStore.project(id)` returns the same `ProjectStore`
-for the same project until this node leaves it, and the project page passes
-it down as a prop.
+its own context; they live as long as the app. `projectsStore.project(id)`
+returns the same `ProjectStore` for the same project until this node leaves
+it, and the project page passes it down as a prop. `ProjectsStore` gives
+each listed project its store when the list is loaded or patched, not from
+a template: a `$state` created while a template runs is not tracked by it.
+A read is `undefined`
+until loaded.
 
-A store never races its own state: when one of its writes resolves, what
-it wrote is already in the store's reads. An invalidate store loads the read
-again before resolving. A patch store applies what the command returned,
-and the event that announces the same change a moment later applies it
-again, which changes nothing. The frontend holds no versions, so on a
-patch branch a returned value applied after a newer peer event for the
-same object overwrites it until that object's next event.
+On a live branch, a store listens to its handle in its constructor and,
+once listening, loads, so no event falls in between. It listens for as
+long as it lives, whatever is on screen. Then each branch shows one of two
+patterns:
 
-What a read is depends on the branch: each exposes reads in its own
-library's native type, so the components differ per branch too. On this
-branch a read is `FetchedOnce`, a runes class with `current` and `error`,
-fetched the first time it is read and never again. Only this node's own
-writes reach it, so the e2e spec is expected to fail here at the first
-step that needs a peer's change to show up by itself.
+- **Invalidate** (TanStack Query's `invalidateQueries`): any event loads
+  the read again, and the payload is ignored. A write awaits the command
+  and then a load.
+- **Patch** (TanStack Query's `setQueryData`): once loaded, each event is
+  applied to the held value with `patch.ts`, so applying it twice changes
+  nothing. An event that arrives before the first load loads again. A write
+  applies what its command returned, as the event it will become.
+
+Either way, when a write resolves, what it wrote is in the store. A load
+that started earlier never overwrites a newer one: `load()` keeps a counter.
+
+The frontend holds no versions, so on a patch branch a value a command
+returned, applied after a newer peer event for the same object, overwrites
+it until that object's next event.
+
+On this branch the stores load once, when created, and never listen: only
+this node's own writes reach them, so the e2e spec is expected to fail
+here at the first step that needs a peer's change to show up by itself.
+Each live branch expresses the same three stores in its own library:
 
 | Branch | Pattern | A store's read |
 |---|---|---|
-| `runes-invalidate` | Invalidate | `InvalidatedQuery`, a runes class on `createSubscriber` |
-| `runes-patch` | Patch | `LiveValue` / `LiveCollection`, runes classes holding a `SvelteMap` |
-| `svelte-stores` | Patch | A Svelte store (the store contract), read with `$store` |
-| `tanstack-db` | Patch | A TanStack DB `Collection` the store owns, queried in components with `useLiveQuery`: a load is a snapshot write, each event a sync write |
-| `solid-signals` | Patch | A Solid writable async memo, bridged into components with `createSubscriber`: a load re-runs it, each event goes through its setter |
-| `signalium` | Invalidate | A Signalium `ReactivePromise` (a relay that loads again), bridged into components with a watcher and `createSubscriber` |
-| `graphql` | Invalidate | A runes class over an urql query, run again on each event; types generated from an `async-graphql` schema |
+| `runes-invalidate` | Invalidate | A `$state` field, loaded again on each event |
+| `runes-patch` | Patch | A `$state` field, patched on each event |
+| `svelte-stores` | Patch | A `writable` store, updated on each event, read with `$store` |
+| `tanstack-db` | Patch | A TanStack DB `Collection` per read, queried in components with `useLiveQuery`: a load is a snapshot write, each event a sync write |
+| `solid-signals` | Patch | A Solid signal, set through its setter on each event, bridged into components |
+| `signalium` | Invalidate | A Signalium `signal`, set again by a load on each event, bridged into components |
+| `graphql` | Invalidate | A `$state` field set by a GraphQL query run through urql, run again on each event; types generated from an `async-graphql` schema |
 
 All of them are on `backend-task-per-topic`. Each frontend branch's
-`NOTES-frontend.md` compares:
-
-- how much glue code it needs;
-- how loading and errors look;
-- whether unsubscribing tears the subscription down;
-- type safety;
-- whether a project's tasks stay subscribed after you navigate away;
-- what happens when a change is missed.
+`NOTES-frontend.md` says which pattern it shows, how it expresses derived
+state, and what is awkward.
 
 ## Running
 
@@ -207,7 +201,7 @@ network of their own:
 6. Alice leaves the project, and Bob still has it.
 
 Along the way it checks three derived values, which every branch expresses
-with its own derived primitive:
+in its own library's way (plain getters on this branch and the runes ones):
 
 - **In a store:** the open project's task count (`ProjectStore.taskCount`).
 - **Across a changing set of stores:** each project row's task count and
