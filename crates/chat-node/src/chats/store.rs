@@ -20,7 +20,7 @@ pub(crate) struct ChatsStore {
     message_events: broadcast::Sender<ChatEvent>,
 }
 
-/// A chat and its last message, flattened by the `LEFT JOIN` that reads them.
+/// A row of the `chat_summaries` view: a chat and its last message, flattened.
 #[derive(sqlx::FromRow)]
 struct ChatRow {
     id: String,
@@ -50,25 +50,6 @@ impl From<ChatRow> for ChatSummary {
     }
 }
 
-// Macros rather than consts: sqlx only takes SQL it can see is static, and
-// `concat!` only joins literals.
-macro_rules! select_chats {
-    () => {
-        "SELECT chats.id, chats.name, messages.id AS message_id,
-        messages.text AS message_text, messages.created_version AS message_sort_key
-    FROM chats LEFT JOIN messages ON messages.rowid = (
-        SELECT rowid FROM messages WHERE chat_id = chats.id AND deleted = 0
-        ORDER BY created_version DESC LIMIT 1
-    )"
-    };
-}
-
-macro_rules! select_messages {
-    () => {
-        "SELECT id, chat_id, text, created_version AS sort_key FROM messages"
-    };
-}
-
 impl ChatsStore {
     pub(crate) async fn create(pool: &SqlitePool) -> anyhow::Result<Self> {
         sqlx::raw_sql(
@@ -87,7 +68,15 @@ impl ChatsStore {
                 deleted INTEGER NOT NULL DEFAULT 0,
                 PRIMARY KEY (chat_id, id)
             );
-            CREATE INDEX IF NOT EXISTS messages_in_order ON messages (chat_id, created_version)",
+            CREATE INDEX IF NOT EXISTS messages_in_order ON messages (chat_id, created_version);
+            CREATE VIEW IF NOT EXISTS chat_summaries AS
+                SELECT chats.rowid AS rowid, chats.id, chats.joined, chats.name,
+                    messages.id AS message_id, messages.text AS message_text,
+                    messages.created_version AS message_sort_key
+                FROM chats LEFT JOIN messages ON messages.rowid = (
+                    SELECT rowid FROM messages WHERE chat_id = chats.id AND deleted = 0
+                    ORDER BY created_version DESC LIMIT 1
+                )",
         )
         .execute(pool)
         .await?;
@@ -135,17 +124,15 @@ impl ChatsStore {
     }
 
     pub(super) async fn joined(&self) -> anyhow::Result<Vec<ChatSummary>> {
-        let rows: Vec<ChatRow> = sqlx::query_as(concat!(
-            select_chats!(),
-            " WHERE chats.joined = 1 ORDER BY chats.rowid"
-        ))
-        .fetch_all(&self.pool)
-        .await?;
+        let rows: Vec<ChatRow> =
+            sqlx::query_as("SELECT * FROM chat_summaries WHERE joined = 1 ORDER BY rowid")
+                .fetch_all(&self.pool)
+                .await?;
         Ok(rows.into_iter().map(ChatSummary::from).collect())
     }
 
     pub(super) async fn summary(&self, chat_id: &ChatId) -> anyhow::Result<ChatSummary> {
-        let row: ChatRow = sqlx::query_as(concat!(select_chats!(), " WHERE chats.id = ?"))
+        let row: ChatRow = sqlx::query_as("SELECT * FROM chat_summaries WHERE id = ?")
             .bind(&chat_id.0)
             .fetch_one(&self.pool)
             .await?;
@@ -224,14 +211,13 @@ impl ChatsStore {
         before: Option<&MessageId>,
         limit: u32,
     ) -> anyhow::Result<Vec<Message>> {
-        let messages = sqlx::query_as(concat!(
-            select_messages!(),
-            "
+        let messages = sqlx::query_as(
+            "SELECT id, chat_id, text, created_version AS sort_key FROM messages
              WHERE chat_id = ?1 AND deleted = 0 AND (?2 IS NULL OR created_version < (
                  SELECT created_version FROM messages WHERE chat_id = ?1 AND id = ?2
              ))
-             ORDER BY created_version DESC LIMIT ?3"
-        ))
+             ORDER BY created_version DESC LIMIT ?3",
+        )
         .bind(&chat_id.0)
         .bind(before.map(|message| &message.0))
         .bind(limit)
@@ -246,10 +232,10 @@ impl ChatsStore {
         chat_id: &ChatId,
         message_id: &MessageId,
     ) -> anyhow::Result<Option<Message>> {
-        let message = sqlx::query_as(concat!(
-            select_messages!(),
-            " WHERE chat_id = ? AND id = ? AND deleted = 0"
-        ))
+        let message = sqlx::query_as(
+            "SELECT id, chat_id, text, created_version AS sort_key FROM messages
+             WHERE chat_id = ? AND id = ? AND deleted = 0",
+        )
         .bind(&chat_id.0)
         .bind(&message_id.0)
         .fetch_optional(&self.pool)
