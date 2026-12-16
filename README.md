@@ -8,13 +8,13 @@ real p2panda node. It exists to explore, ahead of the dash-chat node refactor:
 
 ## Domain
 
-Two kinds of topics, each typed by its operations so that neither can carry
-the other's:
+Two kinds of topics, each a type that says what its operations are, so that
+neither can carry the other's:
 
 | Topic | How many | Operations |
 |---|---|---|
-| `Topic<ProfileOp>` | one per node, derived from its key | `SetProfile(profile)` |
-| `Topic<ProjectOp>` | one per project, derived from the project's id | `Rename { name }`, `CreateTask { task, text }`, `UpdateTask { task, text }`, `DeleteTask { task }` |
+| `ProfileTopic` | one per node, derived from its key | `SetProfile(profile)` |
+| `ProjectTopic` | one per project, derived from the project's id | `Rename { name }`, `CreateTask { task, text }`, `UpdateTask { task, text }`, `DeleteTask { task }` |
 
 Project topics come and go at runtime. A node opens one when it creates a
 project or joins it by id, reopens its projects at every start, and closes
@@ -25,65 +25,68 @@ find each other over mDNS on the local network.
 
 ```
 crates/projects-node/src/
-  lib.rs          ProjectsNode: spawns a Node and opens the features on it
-  node.rs         Node: p2panda, the database, and the topics that are open
-  topic.rs        Topic<O>: a topic's id, typed by the operations it carries
-  reducer.rs      what a feature implements: Reducer
-  events.rs       what a feature announces to its listeners
-  profiles/       one folder per feature, the same four files in each
-    mod.rs          the public API: handles, data types, events
-    ops.rs          what goes on the wire
-    table.rs        the SQL
-    apply.rs        the reducer
+  lib.rs          the public modules
+  node.rs         Node: spawns p2panda and the database, holds every store and open topics
+  topic.rs        Topic: what a kind of topic implements
+  open_topics.rs  OpenTopics<T>: syncs, applies and publishes the open topics of one kind
+  profiles/       one folder per feature, the same three files in each
+    mod.rs          the public API: the handle, data types, events
+    topic.rs        the topic: its operations and how they are applied
+    store.rs        the SQL, and the events a change announces
   projects/
-    mod.rs  ops.rs  table.rs  apply.rs
+    mod.rs  topic.rs  store.rs
 ```
 
-The node does three things with a topic:
+A kind of topic is one implementation of `Topic`:
 
 ```rust
-node.open_topic(topic, reducer).await?;
-node.publish(topic, op).await?;
-node.close_topic(topic).await?;
+pub(crate) trait Topic: Clone + Debug + Send + Sync + 'static {
+    type Op;     // what goes on the wire
+    type Store;  // where its operations are applied
+    fn id(&self) -> p2panda::Topic;
+    async fn apply(&self, store: &Self::Store, header: &Header, op: &Self::Op)
+        -> anyhow::Result<()>;
+}
 ```
 
-- `Node` has one typed map of open topics per kind of topic the app has
-  (`profile_topics`, `project_topics`). The struct is the one place that
-  lists them all, and there is no type erasure.
-- A `Topic<O>` only accepts `O`, and `open_topic` only accepts the reducer
-  that kind of topic is declared with.
-- `publish` publishes the operation and applies it with the topic's reducer.
-  The same operation comes back through the topic a moment later and is
-  applied again, which changes nothing.
-- A feature is opened with `Profiles::open(&node)`: the node carries p2panda,
-  the database and this node's key.
-- A reducer gets the operation and its p2panda header, which says who wrote
-  it and when. Where two writes can conflict (a profile, a project's name, a
-  task's text), the later one wins on every node. A delete always wins, and
-  deleted tasks leave tombstones.
+- A value of the type is one topic of that kind (`ProjectTopic(project_id)`),
+  so `apply` knows which project an operation belongs to.
+- `Node` holds one store and one `OpenTopics<T>` per kind. `OpenTopics` does
+  three things: `open(topic)`, `publish(&topic, op)` and `close(&topic)`.
+- `publish` publishes the operation and applies it before returning. The
+  same operation comes back through the topic a moment later and is applied
+  again, which changes nothing.
+- `apply` gets the operation and its p2panda header, which says who wrote it
+  and when. How concurrent writes merge is each kind's own choice: here, the
+  later write wins on every node, a delete always wins, and deleted tasks
+  leave tombstones.
+- A store announces its own changes on a broadcast channel, so an event goes
+  out only when a write changed something.
 - The crate exposes a public module per feature
-  (`projects_node::projects::Task`). Ops, tables and reducers stay private.
+  (`projects_node::projects::Task`). Topics, ops and stores stay private.
 
-The domain API is a handle per concept, each with its own typed events:
+The domain API is the node and a handle per topic, built on demand:
 
 | Handle | Got from | Reads | Writes | `events()` |
 |---|---|---|---|---|
-| `Profiles` | `node.profiles()` | `my_profile()` | `set_my_profile(profile)` | `ProfileEvent`: `ProfileSet` |
-| `Projects` | `node.projects()` | `all()` | `create_project(name)`, `join_project(id)`, `leave_project(id)` | `ProjectsEvent`: `ProjectUpserted`, `ProjectRemoved` |
-| `Project` | `projects.project(id)` | `tasks()` | `rename`, `add_task`, `update_task`, `delete_task` | `ProjectEvent`: `TaskUpserted`, `TaskRemoved` |
+| `ProfilesHandle` | `node.profiles()` | `my_profile()` | `set_my_profile(profile)` | `ProfileEvent`: `ProfileSet` |
+| `Node` | | `projects()` | `create_project(name)`, `join_project(id)`, `leave_project(id)` | `projects_events()`, `ProjectsEvent`: `ProjectUpserted`, `ProjectRemoved` |
+| `ProjectHandle` | `node.project(id)` | `tasks()` | `rename`, `add_task`, `update_task`, `delete_task` | `ProjectEvent`: `TaskUpserted`, `TaskRemoved` |
 
 - A write is readable as soon as it returns.
 - Operations are acked only after they are applied, so a crash replays them.
-- Reducers must be safe to run twice on the same operation.
-- A subscriber that falls too far behind gets `MissedEvents` and reads again.
-- `projects.project(id)` fails if this node is not in the project.
+- `apply` must be safe to run twice on the same operation.
+- Events are `Result<E, BroadcastStreamRecvError>`: a subscriber that falls
+  too far behind gets `Lagged` and reads again.
+- `node.project(id)` fails if this node is not in the project.
 
-Two variants of `node.rs`, with identical features on top:
+Two variants of how operations are applied, with identical features on top:
 
 | Branch | How operations are applied |
 |---|---|
 | `backend-task-per-topic` | Each open topic has a task of its own, and they run side by side |
-| `backend-one-at-a-time` | The same tasks take turns: one operation is applied at a time across all topics |
+| `backend-one-at-a-time` | The same tasks share one lock: one operation is applied at a time across all topics |
+| `backend-single-loop` | Every topic funnelled into one loop. Kept for reference, on the previous structure |
 
 Each has a `NOTES.md` with what it guarantees and what it costs.
 
@@ -102,13 +105,15 @@ itself.
 
 | Branch | Frontend | Transport |
 |---|---|---|
-| `runes-invalidate` | Runes class with `createSubscriber` | Events saying what changed, then the frontend fetches again |
-| `runes-channel-diff` | Runes with `SvelteMap` | `Channel` sending a snapshot, then diffs with a sequence number |
-| `svelte-stores` | `readable` stores whose start/stop opens and closes the subscription | Channel or events |
+| `runes-invalidate` | Runes class with `createSubscriber` | Tauri events saying what changed, then the frontend fetches again |
+| `runes-channel-diff` | Runes with `SvelteMap` | A `Channel` per reader: a snapshot, then each event |
+| `svelte-stores` | `readable` stores whose start/stop opens and closes the subscription | `runes-channel-diff`'s channels |
 | `signalium-subscriptions` | Signalium relays bridged with `createSubscriber` | `tauri-plugin-subscriptions` (dash-chat's approach today) |
-| `tanstack-db` | Custom TanStack DB collection, `useLiveQuery`, optimistic writes | Channel, with mutations through `invoke` |
+| `tanstack-db` | A TanStack DB collection per read, `useLiveQuery`, optimistic writes | `runes-channel-diff`'s channels, with mutations through `invoke` |
+| `graphql` | urql subscription stores read with `fromStore`, types generated from the schema | An `async-graphql` schema over two Tauri commands and a channel |
 
-Each frontend branch's `NOTES.md` compares:
+All of them are on `backend-task-per-topic`. Each frontend branch's
+`NOTES-frontend.md` compares:
 
 - how much glue code it needs;
 - how loading and errors look;

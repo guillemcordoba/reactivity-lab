@@ -1,123 +1,139 @@
 # backend-task-per-topic
 
-A feature is one folder with the same four files. The node holds the open
-topics of every kind and does the publishing. Each open topic is applied by
-a task of its own.
+A feature is one folder with the same three files. Each kind of topic is
+one implementation of `Topic`, and the node holds a store and the open
+topics of every kind. Each open topic is applied by a task of its own.
 
 ## Layout
 
 | File | Lines | What it holds |
 |---|---|---|
-| `lib.rs` | 40 | `ProjectsNode`: spawns a `Node` and opens the features on it |
-| `node.rs` | 210 | `Node`: p2panda, the database, the open topics, `open_topic` / `publish` / `close_topic` |
-| `topic.rs` | 48 | `Topic<O>`, a topic's id typed by its operations |
-| `reducer.rs` | 23 | what a feature implements: `Reducer`, and `write_order` to settle conflicting writes |
-| `events.rs` | 34 | what a feature announces: `Events<E>`, `MissedEvents` |
-| `profiles/` | 172 | `mod.rs` 76, `ops.rs` 16, `table.rs` 53, `apply.rs` 27 |
-| `projects/` | 532 | `mod.rs` 254, `ops.rs` 18, `table.rs` 193, `apply.rs` 67 |
+| `lib.rs` | 8 | the public modules |
+| `node.rs` | 89 | `Node`: spawns p2panda and the database, holds every store and every `OpenTopics` |
+| `topic.rs` | 35 | `Topic`, what a kind of topic implements, and `derive_topic_id` |
+| `open_topics.rs` | 114 | `OpenTopics<T>`: `open`, `publish`, `close`, and the task that applies a topic |
+| `profiles/` | 182 | `mod.rs` 67, `topic.rs` 43, `store.rs` 72 |
+| `projects/` | 535 | `mod.rs` 222, `topic.rs` 56, `store.rs` 257 |
+
+## What a kind of topic says
+
+```rust
+impl Topic for ProjectTopic {
+    type Op = ProjectOp;
+    type Store = ProjectsStore;
+    fn id(&self) -> p2panda::Topic { ... }
+    async fn apply(&self, store: &ProjectsStore, header: &Header, op: &ProjectOp)
+        -> anyhow::Result<()> { ... }
+}
+```
+
+What goes on the wire, where it is applied, and how, in one place. A value
+of the type is one topic: `ProjectTopic(project_id)` derives the topic's
+id and tells `apply` which project an operation belongs to, so nothing has
+to be bound to a project at runtime.
 
 ## What the node does with a topic
 
 ```rust
-node.open_topic(topic, reducer).await?;
-node.publish(topic, op).await?;
-node.close_topic(topic).await?;
+self.project_topics.open(topic).await?;
+self.project_topics.publish(&topic, op).await?;
+self.project_topics.close(&topic).await?;
 ```
 
-- **`open_topic`** starts syncing the topic and spawns a task. For every
-  operation that arrives, whoever wrote it, the task applies it with the
-  reducer and acks it, so p2panda does not replay it at the next start.
-- **`publish`** publishes the operation and applies it with the same reducer
-  before returning. The operation then comes back through the topic and the
-  task applies it again, which changes nothing.
-- **`close_topic`** stops the task and the sync.
+- **`open`** starts syncing the topic and spawns a task. For every operation
+  that arrives, whoever wrote it, the task applies it and acks it, so
+  p2panda does not replay it at the next start.
+- **`publish`** publishes the operation and applies it before returning. The
+  operation then comes back through the topic and the task applies it
+  again, which changes nothing. A lock per open topic keeps the task and
+  `publish` from applying at the same time.
+- **`close`** stops the task and the sync.
 
-A feature holds the node and nothing else about its topics. A `Topic<O>` is a
-plain id it derives when it needs it.
+A handle (`ProfilesHandle`, `ProjectHandle`) is built on demand from the node
+and one topic. It holds nothing else.
 
-## The node knows every kind of topic
+## The node holds every kind of topic
 
 ```rust
-pub(crate) struct Node {
-    p2p: p2panda::Node,
-    db: SqlitePool,
+pub struct Node {
     me: VerifyingKey,
-    profile_topics: OpenTopics<ProfileOp, ProfilesReducer>,
-    project_topics: OpenTopics<ProjectOp, ProjectReducer>,
+    pub(crate) profiles_store: ProfilesStore,
+    pub(crate) profile_topics: OpenTopics<ProfileTopic>,
+    pub(crate) projects_store: ProjectsStore,
+    pub(crate) project_topics: OpenTopics<ProjectTopic>,
 }
 ```
 
-Each kind is one field and one short `impl Holds<Op> for Node` saying which
-map belongs to which operation type. That keeps `open_topic`, `publish` and
-`close_topic` as three generic methods.
+Each kind is two fields. A feature's own `impl Node` block (in its
+`mod.rs`) adds its reads, writes and handles.
 
 ## What is checked at compile time
 
 | Guarantee | How |
 |---|---|
-| A `Topic<O>` only accepts `O` | `publish(topic: Topic<O>, op: O)` |
-| A kind of topic is opened only with its own reducer | `open_topic` takes `<Node as Holds<O>>::Reducer` |
-| Nothing publishes a kind of operation the node has no topics for | `publish` requires `Node: Holds<O>` |
-| A reducer handles every operation of its topic | each matches its own op enum |
+| A topic only accepts its own operations | `publish(&T, T::Op)` |
+| A topic is applied to its own store | `apply` takes `&T::Store` |
+| `apply` handles every operation of its topic | each matches its own op enum |
 | Events are typed per handle | each handle's `events()` |
 
 No type erasure, no casts, no boxed futures.
 
-## What a reducer is given
+## How writes merge
 
-```rust
-async fn apply(&self, header: &Header, op: &ProjectOp) -> anyhow::Result<()>
-```
-
-The header is p2panda's own record of the operation: who wrote it and when.
-There is no version type. Where two writes can conflict, the reducer asks
-`write_order(header)` for a value that sorts the same way on every node, and
-the later write wins. That is three operations: setting a profile, renaming
-a project, and updating a task. Creating a task cannot conflict, and a
-delete always wins.
+`apply` is given the operation's p2panda header: who wrote it and when.
+Where two writes can conflict, it derives a value from the header that sorts
+the same way on every node, and the later write wins. That is three
+operations: setting a profile, renaming a project, and updating a task.
+Creating a task cannot conflict, and a delete always wins. This is each
+kind's own choice: `Topic` says nothing about it.
 
 An update can reach a node before the create it follows, when they come from
 different peers. The update is kept, and the create then only fixes where the
 task sits in the list.
 
+## Events
+
+A store announces its own changes on a broadcast channel, so an event goes
+out only when a write changed something, whether it came from this node or
+a peer. Every project's task events share one channel, and a
+`ProjectHandle`'s `events()` filters it to its own project. A subscriber
+that falls behind gets `Lagged` and is expected to read again.
+
 ## What is checked at runtime
 
-- **Publishing to a topic that is not open.** `publish` returns an error. An
-  earlier version made this a compile error by handing out a writer object
-  when a topic was opened. That was dropped: the writer was one more thing
-  for every feature to hold, and a handle kept after leaving a project
-  failed at runtime anyway.
+- **Publishing to a topic that is not open.** `publish` returns an error.
+- **A handle for a project this node is not in.** `node.project(id)` fails.
 
 ## How dynamic topics work
 
-- **Opening at runtime.** `create_project` and `join_project` call
-  `node.open_topic` with a reducer bound to that project.
-- **Reopening at start.** `Projects::open` reads its own `projects` table and
-  opens every project the node is in.
-- **Closing.** `leave_project` calls `node.close_topic`.
+- **Opening at runtime.** `create_project` and `join_project` open the
+  project's topic.
+- **Reopening at start.** `Node::spawn` reads the joined projects from the
+  store and opens each.
+- **Closing.** `leave_project` closes it.
 
 ## What this costs
 
-- **Adding a kind of topic touches `node.rs`:** one field and one `impl`.
-  Adding a feature that reuses no new kind touches only `lib.rs`.
-- **The node names this app's operation types**, so it cannot be lifted into
-  another app as it is. The pattern can.
-- **Reducers must be safe to run twice.** They already had to be, because an
+- **Adding a kind of topic touches `node.rs`:** two fields.
+- **The node names this app's topic types**, so it cannot be lifted into
+  another app as it is. `OpenTopics` and `Topic` can.
+- **`apply` must be safe to run twice.** It already had to be, because an
   operation is replayed after a crash. Now it happens on every local write,
   at the cost of one database write that changes nothing.
+- **`apply` is given only its store**, so it cannot publish or read another
+  feature's store.
 - No single order of operations across topics. See `backend-one-at-a-time`.
-- No transaction across features. Each reducer writes its own tables.
+- No transaction across features. Each `apply` writes its own tables.
 - One task per open topic.
 
 ## Rough edges found
 
-- **A `Project` handle outlives leaving.** Its reads still work, and its
+- **A `ProjectHandle` outlives leaving.** Its reads still work, and its
   writes fail with "topic is not open".
 - **Membership is local.** Which projects a node is in lives in its own table
   and is never synced. Renaming is an operation; joining and leaving are not.
 - **A project is announced before it has a name.** `create_project` joins,
   then renames, so listeners see the project twice, first with an empty name.
-- **Four files is a lot for profiles.** `profiles/` stores one name.
 
 ## Not checked
 
