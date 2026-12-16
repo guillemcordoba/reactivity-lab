@@ -25,6 +25,8 @@ export const projectCommands = {
 		invoke<ProjectSummary>('rename_project', { projectId, name }),
 
 	tasks: (projectId: ProjectId) => invoke<Task[]>('tasks', { projectId }),
+	task: (projectId: ProjectId, taskId: TaskId) =>
+		invoke<Task | null>('task', { projectId, taskId }),
 	addTask: (projectId: ProjectId, text: string) =>
 		invoke<Task>('add_task', { projectId, text }),
 	updateTask: (projectId: ProjectId, taskId: TaskId, text: string) =>

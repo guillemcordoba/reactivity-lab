@@ -119,6 +119,18 @@ pub async fn tasks(node: State<'_, Arc<Node>>, project_id: ProjectId) -> Command
         .map_err(stringify)
 }
 
+/// One task as this node has it now, `None` if there is no such task (or it
+/// was deleted).
+#[tauri::command]
+pub async fn task(
+    node: State<'_, Arc<Node>>,
+    project_id: ProjectId,
+    task_id: TaskId,
+) -> CommandResult<Option<Task>> {
+    let project_handle = node.project(project_id).await.map_err(stringify)?;
+    let tasks = project_handle.tasks().await.map_err(stringify)?;
+    Ok(tasks.into_iter().find(|task| task.id == task_id))
+}
 #[tauri::command]
 pub async fn add_task(
     node: State<'_, Arc<Node>>,

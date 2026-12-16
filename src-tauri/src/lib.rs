@@ -43,6 +43,7 @@ pub fn run() {
             commands::leave_project,
             commands::rename_project,
             commands::tasks,
+            commands::task,
             commands::add_task,
             commands::update_task,
             commands::delete_task,

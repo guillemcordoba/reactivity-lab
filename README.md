@@ -97,7 +97,8 @@ wrote, read back from the node in the command (the node already guarantees
 that a write is readable as soon as it returns): `set_my_profile` returns
 the `Profile`, `create_project`, `join_project` and `rename_project` the
 `ProjectSummary`, `add_task` and `update_task` the `Task`, and
-`leave_project` and `delete_task` the id they removed. The handles' API is
+`leave_project` and `delete_task` the id they removed. `task(project_id,
+task_id)` reads one task back, `null` if it is gone. The handles' API is
 unchanged.
 
 `src-tauri/src/events.rs` forwards every handle's events to the webview as
