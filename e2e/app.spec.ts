@@ -3,14 +3,21 @@ import { after, before, describe, it } from 'node:test';
 import { type Agent, freshDataDir, launch } from './app.ts';
 import * as ui from './ui.ts';
 
+/** `m1` … `m{n}`. */
+function numbered(from: number, to: number): string[] {
+	return Array.from({ length: to - from + 1 }, (_, i) => `m${from + i}`);
+}
+
 /** The same spec runs on every branch: only the reactivity pattern behind the
- * UI changes. Steps run in order and share the two agents. */
-describe('profile, projects and tasks', () => {
+ * UI changes. Steps run in order and share the two agents. A chat shows 20
+ * messages a page. */
+describe('profile, chats and messages', () => {
 	const aliceDir = freshDataDir('alice');
 	const bobDir = freshDataDir('bob');
 	let alice: Agent;
 	let bob: Agent;
 	let groceriesId: string;
+	let choresId: string;
 
 	before(async () => {
 		[alice, bob] = await Promise.all([
@@ -32,112 +39,102 @@ describe('profile, projects and tasks', () => {
 		await ui.expectProfile(alice.browser, 'Alice B');
 	});
 
-	it('shows created projects without reloading', async () => {
-		await ui.expectProjects(alice.browser, []);
-		await ui.createProject(alice.browser, 'Groceries');
-		await ui.expectProjects(alice.browser, ['Groceries']);
-		await ui.createProject(alice.browser, 'Chores');
-		await ui.expectProjects(alice.browser, ['Groceries', 'Chores']);
-		await ui.expectProjectTaskCounts(
-			alice.browser,
-			['0 tasks', '0 tasks'],
-			'0 tasks across 2 projects',
-		);
-		await ui.expectGreeting(alice.browser, 'Alice B · 2 projects');
+	it('shows created chats without reloading', async () => {
+		await ui.expectChats(alice.browser, []);
+		await ui.createChat(alice.browser, 'Groceries');
+		await ui.expectChats(alice.browser, ['Groceries']);
+		await ui.createChat(alice.browser, 'Chores');
+		await ui.expectChats(alice.browser, ['Groceries', 'Chores']);
+		await ui.expectChatPreviews(alice.browser, ['No messages', 'No messages']);
+		await ui.expectGreeting(alice.browser, 'Alice B · 2 chats');
 	});
 
-	it('creates, edits and deletes tasks in a project', async () => {
-		await ui.openProject(alice.browser, 'Groceries');
-		groceriesId = await ui.projectId(alice.browser);
-		await ui.expectTasks(alice.browser, []);
-		await ui.addTask(alice.browser, 'Milk');
-		await ui.addTask(alice.browser, 'Eggs');
-		await ui.addTask(alice.browser, 'Bread');
-		await ui.expectTasks(alice.browser, ['Milk', 'Eggs', 'Bread']);
-		await ui.expectTaskCount(alice.browser, '3 tasks');
-
-		await ui.editTask(alice.browser, 'Milk', 'Oat milk');
-		await ui.expectTasks(alice.browser, ['Oat milk', 'Eggs', 'Bread']);
-
-		await ui.deleteTask(alice.browser, 'Eggs');
-		await ui.expectTasks(alice.browser, ['Oat milk', 'Bread']);
-		await ui.expectTaskCount(alice.browser, '2 tasks');
-	});
-
-	it('keeps each project to its own tasks', async () => {
+	it('pages a chat longer than a page', async () => {
+		await ui.openChat(alice.browser, 'Chores');
+		choresId = await ui.chatId(alice.browser);
 		await ui.goBack(alice.browser);
-		await ui.openProject(alice.browser, 'Chores');
-		await ui.expectTasks(alice.browser, []);
-		await ui.addTask(alice.browser, 'Laundry');
-		await ui.expectTasks(alice.browser, ['Laundry']);
-		await ui.expectTaskCount(alice.browser, '1 task');
+		await ui.openChat(alice.browser, 'Groceries');
+		groceriesId = await ui.chatId(alice.browser);
+		await ui.expectMessages(alice.browser, []);
+		for (const text of numbered(1, 25)) {
+			await ui.postMessage(alice.browser, text);
+		}
+		await ui.expectNewestMessages(alice.browser, numbered(6, 25));
+		await ui.loadOlderUntil(alice.browser, 'm1');
+		await ui.expectMessages(alice.browser, numbered(1, 25));
+	});
 
+	it('edits and deletes messages', async () => {
+		await ui.editMessage(alice.browser, 'm25', 'm25 edited');
+		await ui.deleteMessage(alice.browser, 'm24');
+		await ui.expectNewestMessages(alice.browser, ['m22', 'm23', 'm25 edited']);
+	});
+
+	it('syncs chats to a peer that joins them by id, history included', async () => {
+		await ui.expectChats(bob.browser, []);
+		await ui.joinChat(bob.browser, groceriesId);
+		await ui.expectChats(bob.browser, ['Groceries']);
+		await ui.joinChat(bob.browser, choresId);
+		await ui.expectChats(bob.browser, ['Groceries', 'Chores']);
+
+		await ui.openChat(bob.browser, 'Groceries');
+		const history = [...numbered(1, 23), 'm25 edited'];
+		await ui.expectNewestMessages(bob.browser, history.slice(-20));
+		await ui.loadOlderUntil(bob.browser, 'm1');
+		await ui.expectMessages(bob.browser, history);
+	});
+
+	it("shows a peer's messages, edits and deletes without any interaction", async () => {
+		await ui.postMessage(alice.browser, 'Hello Bob');
+		await ui.expectNewestMessages(bob.browser, ['m25 edited', 'Hello Bob']);
+
+		await ui.editMessage(alice.browser, 'Hello Bob', 'Hello Bob!');
+		await ui.expectNewestMessages(bob.browser, ['m25 edited', 'Hello Bob!']);
+
+		await ui.postMessage(bob.browser, 'Hi Alice');
+		await ui.expectNewestMessages(alice.browser, ['Hello Bob!', 'Hi Alice']);
+
+		await ui.deleteMessage(alice.browser, 'Hello Bob!');
+		await ui.expectNewestMessages(bob.browser, ['m25 edited', 'Hi Alice']);
+
+		await ui.renameChat(bob.browser, 'Weekly groceries');
+		await ui.expectChatName(alice.browser, 'Weekly groceries');
+	});
+
+	it('reorders the chat list when a message arrives in a chat not open', async () => {
 		await ui.goBack(alice.browser);
-		await ui.expectProjectTaskCounts(
-			alice.browser,
-			['2 tasks', '1 task'],
-			'3 tasks across 2 projects',
-		);
-		await ui.openProject(alice.browser, 'Groceries');
-		await ui.expectTasks(alice.browser, ['Oat milk', 'Bread']);
-	});
+		await ui.expectChats(alice.browser, ['Weekly groceries', 'Chores']);
+		await ui.expectChatPreviews(alice.browser, ['Hi Alice', 'No messages']);
 
-	it('syncs a project to a peer that joins it by id', async () => {
-		await ui.expectProjects(bob.browser, []);
-		await ui.joinProject(bob.browser, groceriesId);
-		await ui.expectProjects(bob.browser, ['Groceries']);
-		await ui.openProject(bob.browser, 'Groceries');
-		await ui.expectTasks(bob.browser, ['Oat milk', 'Bread']);
-	});
-
-	it("shows a peer's edits without any interaction", async () => {
-		await ui.addTask(bob.browser, 'Coffee');
-		await ui.expectTasks(alice.browser, ['Oat milk', 'Bread', 'Coffee']);
-
-		await ui.editTask(alice.browser, 'Bread', 'Rye bread');
-		await ui.expectTasks(bob.browser, ['Oat milk', 'Rye bread', 'Coffee']);
-
-		await ui.deleteTask(bob.browser, 'Oat milk');
-		await ui.expectTasks(alice.browser, ['Rye bread', 'Coffee']);
-
-		await ui.renameProject(bob.browser, 'Weekly groceries');
-		await ui.expectProjectName(alice.browser, 'Weekly groceries');
+		await ui.goBack(bob.browser);
+		await ui.openChat(bob.browser, 'Chores');
+		await ui.postMessage(bob.browser, 'Chores today?');
+		await ui.expectChats(alice.browser, ['Chores', 'Weekly groceries']);
+		await ui.expectChatPreviews(alice.browser, ['Chores today?', 'Hi Alice']);
 	});
 
 	it('keeps everything after a restart', async () => {
 		await alice.stop();
 		alice = await launch('alice', aliceDir, 4445);
 		await ui.expectProfile(alice.browser, 'Alice B');
-		await ui.expectProjects(alice.browser, ['Weekly groceries', 'Chores']);
-		await ui.expectProjectTaskCounts(
-			alice.browser,
-			['2 tasks', '1 task'],
-			'3 tasks across 2 projects',
-		);
-
-		// A peer's task in a project Alice has not opened since the restart.
-		await ui.addTask(bob.browser, 'Tea');
-		await ui.expectProjectTaskCounts(
-			alice.browser,
-			['3 tasks', '1 task'],
-			'4 tasks across 2 projects',
-		);
-		await ui.openProject(alice.browser, 'Weekly groceries');
-		await ui.expectTasks(alice.browser, ['Rye bread', 'Coffee', 'Tea']);
-	});
-
-	it('leaves a project without taking it from the peer', async () => {
-		await ui.leaveProject(alice.browser);
-		await ui.expectProjects(alice.browser, ['Chores']);
-		await ui.expectProjectTaskCounts(
-			alice.browser,
-			['1 task'],
-			'1 task across 1 project',
-		);
-		await ui.expectGreeting(alice.browser, 'Alice B · 1 project');
+		await ui.expectChats(alice.browser, ['Chores', 'Weekly groceries']);
+		await ui.expectChatPreviews(alice.browser, ['Chores today?', 'Hi Alice']);
 
 		await ui.goBack(bob.browser);
-		await ui.expectProjects(bob.browser, ['Weekly groceries']);
+		await ui.openChat(bob.browser, 'Weekly groceries');
+		await ui.postMessage(bob.browser, 'Back?');
+		await ui.expectChats(alice.browser, ['Weekly groceries', 'Chores']);
+		await ui.openChat(alice.browser, 'Weekly groceries');
+		await ui.expectNewestMessages(alice.browser, ['Hi Alice', 'Back?']);
+	});
+
+	it('leaves a chat without taking it from the peer', async () => {
+		await ui.leaveChat(alice.browser);
+		await ui.expectChats(alice.browser, ['Chores']);
+		await ui.expectGreeting(alice.browser, 'Alice B · 1 chat');
+
+		await ui.goBack(bob.browser);
+		await ui.expectChats(bob.browser, ['Weekly groceries', 'Chores']);
 		await ui.expectNoProfile(bob.browser);
 	});
 });

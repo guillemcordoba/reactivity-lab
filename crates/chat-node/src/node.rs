@@ -7,11 +7,11 @@ use p2panda::node::AckPolicy;
 use p2panda::{Credentials, NetworkId, VerifyingKey};
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePool};
 
+use crate::chats::store::ChatsStore;
+use crate::chats::topic::ChatTopic;
 use crate::open_topics::OpenTopics;
 use crate::profiles::store::ProfilesStore;
 use crate::profiles::topic::ProfileTopic;
-use crate::projects::store::ProjectsStore;
-use crate::projects::topic::ProjectTopic;
 
 pub struct NodeConfig {
     pub data_dir: PathBuf,
@@ -23,8 +23,8 @@ pub struct Node {
     me: VerifyingKey,
     pub(crate) profiles_store: ProfilesStore,
     pub(crate) profile_topics: OpenTopics<ProfileTopic>,
-    pub(crate) projects_store: ProjectsStore,
-    pub(crate) project_topics: OpenTopics<ProjectTopic>,
+    pub(crate) chats_store: ChatsStore,
+    pub(crate) chat_topics: OpenTopics<ChatTopic>,
 }
 
 impl Node {
@@ -50,16 +50,16 @@ impl Node {
         let db = open_database(&data_dir.join("projection.sqlite")).await?;
 
         let profiles_store = ProfilesStore::create(&db).await?;
-        let projects_store = ProjectsStore::create(&db).await?;
+        let chats_store = ChatsStore::create(&db).await?;
         let node = Arc::new(Self {
             me,
             profile_topics: OpenTopics::new(p2p.clone(), profiles_store.clone()),
             profiles_store,
-            project_topics: OpenTopics::new(p2p, projects_store.clone()),
-            projects_store,
+            chat_topics: OpenTopics::new(p2p, chats_store.clone()),
+            chats_store,
         });
         node.open_my_profile().await?;
-        node.reopen_joined_projects().await?;
+        node.reopen_joined_chats().await?;
         Ok(node)
     }
 

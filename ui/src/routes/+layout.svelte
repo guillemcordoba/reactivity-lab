@@ -1,13 +1,13 @@
 <script lang="ts">
 	import { ProfilesStore, setProfilesStore } from '$lib/profiles/store.svelte';
-	import { ProjectsStore, setProjectsStore } from '$lib/projects/store.svelte';
+	import { ChatsStore, setChatsStore } from '$lib/chats/store.svelte';
 
 	let { children } = $props();
 
 	// Each feature's store, created once for the app. A component reaches only
 	// the stores it uses, through their contexts.
 	setProfilesStore(new ProfilesStore());
-	setProjectsStore(new ProjectsStore());
+	setChatsStore(new ChatsStore());
 </script>
 
 <main>

@@ -36,12 +36,13 @@ async function waitForTexts(
 	browser: WebdriverIO.Browser,
 	testId: string,
 	expected: string[],
+	pick: (all: string[]) => string[] = all => all,
 ): Promise<void> {
 	let actual: string[] = [];
 	await browser
 		.waitUntil(
 			async () => {
-				actual = await texts(browser, testId);
+				actual = pick(await texts(browser, testId));
 				return JSON.stringify(actual) === JSON.stringify(expected);
 			},
 			{
@@ -108,118 +109,136 @@ export async function expectProfile(
 	await waitForTexts(browser, 'profile-name', [name]);
 }
 
-export async function createProject(
-	browser: WebdriverIO.Browser,
-	name: string,
-) {
-	await fill(browser, 'new-project-name', name);
-	await click(browser, 'create-project');
+export async function createChat(browser: WebdriverIO.Browser, name: string) {
+	await fill(browser, 'new-chat-name', name);
+	await click(browser, 'create-chat');
 }
 
-export async function joinProject(browser: WebdriverIO.Browser, id: string) {
-	await fill(browser, 'join-project-id', id);
-	await click(browser, 'join-project');
+export async function joinChat(browser: WebdriverIO.Browser, id: string) {
+	await fill(browser, 'join-chat-id', id);
+	await click(browser, 'join-chat');
 }
 
-export async function expectProjects(
+/** The chat list's names, in its order. */
+export async function expectChats(
 	browser: WebdriverIO.Browser,
 	names: string[],
 ) {
 	if (names.length === 0) {
-		await byTestId(browser, 'no-projects').waitForDisplayed();
+		await byTestId(browser, 'no-chats').waitForDisplayed();
 		return;
 	}
-	await waitForTexts(browser, 'project-link', names);
+	await waitForTexts(browser, 'chat-link', names);
 }
 
-export async function openProject(browser: WebdriverIO.Browser, name: string) {
-	const link = browser.$(`[data-testid="project-link"]=${name}`);
+/** Each chat row's last message, in list order. */
+export async function expectChatPreviews(
+	browser: WebdriverIO.Browser,
+	previews: string[],
+) {
+	await waitForTexts(browser, 'chat-last-message', previews);
+}
+
+export async function openChat(browser: WebdriverIO.Browser, name: string) {
+	const link = browser.$(`[data-testid="chat-link"]=${name}`);
 	await link.waitForClickable();
 	await link.click();
-	await waitForTexts(browser, 'project-name', [name]);
+	await waitForTexts(browser, 'chat-name', [name]);
 }
 
-export async function projectId(browser: WebdriverIO.Browser): Promise<string> {
-	const id = byTestId(browser, 'project-id');
+export async function chatId(browser: WebdriverIO.Browser): Promise<string> {
+	const id = byTestId(browser, 'chat-id');
 	await id.waitForDisplayed();
 	return await id.getText();
 }
 
-export async function renameProject(
+export async function renameChat(browser: WebdriverIO.Browser, name: string) {
+	await click(browser, 'rename-chat');
+	await fill(browser, 'rename-chat-input', name);
+	await click(browser, 'save-chat-name');
+}
+
+export async function expectChatName(
 	browser: WebdriverIO.Browser,
 	name: string,
 ) {
-	await click(browser, 'rename-project');
-	await fill(browser, 'rename-project-input', name);
-	await click(browser, 'save-project-name');
+	await waitForTexts(browser, 'chat-name', [name]);
 }
 
-export async function expectProjectName(
-	browser: WebdriverIO.Browser,
-	name: string,
-) {
-	await waitForTexts(browser, 'project-name', [name]);
-}
-
-export async function leaveProject(browser: WebdriverIO.Browser) {
-	await click(browser, 'leave-project');
+export async function leaveChat(browser: WebdriverIO.Browser) {
+	await click(browser, 'leave-chat');
 }
 
 export async function goBack(browser: WebdriverIO.Browser) {
 	await click(browser, 'back');
 }
 
-export async function addTask(browser: WebdriverIO.Browser, text: string) {
-	await fill(browser, 'new-task-text', text);
-	await click(browser, 'add-task');
+export async function postMessage(browser: WebdriverIO.Browser, text: string) {
+	await fill(browser, 'new-message-text', text);
+	await click(browser, 'post-message');
 }
 
-export async function editTask(
+export async function editMessage(
 	browser: WebdriverIO.Browser,
 	from: string,
 	to: string,
 ) {
-	const row = await rowWithText(browser, 'task', 'task-text', from);
-	await row.$('[data-testid="edit-task"]').click();
-	const input = row.$('[data-testid="edit-task-input"]');
+	const row = await rowWithText(browser, 'message', 'message-text', from);
+	await row.$('[data-testid="edit-message"]').click();
+	const input = row.$('[data-testid="edit-message-input"]');
 	await input.waitForDisplayed();
 	await input.clearValue();
 	await input.setValue(to);
-	await row.$('[data-testid="save-task"]').click();
+	await row.$('[data-testid="save-message"]').click();
 }
 
-export async function deleteTask(browser: WebdriverIO.Browser, text: string) {
-	const row = await rowWithText(browser, 'task', 'task-text', text);
-	await row.$('[data-testid="delete-task"]').click();
-}
-
-export async function expectTasks(
-	browser: WebdriverIO.Browser,
-	tasks: string[],
-) {
-	if (tasks.length === 0) {
-		await byTestId(browser, 'no-tasks').waitForDisplayed();
-		return;
-	}
-	await waitForTexts(browser, 'task-text', tasks);
-}
-
-/** The count in the open project's header. */
-export async function expectTaskCount(
+export async function deleteMessage(
 	browser: WebdriverIO.Browser,
 	text: string,
 ) {
-	await waitForTexts(browser, 'project-task-count', [text]);
+	const row = await rowWithText(browser, 'message', 'message-text', text);
+	await row.$('[data-testid="delete-message"]').click();
 }
 
-/** Each project row's task count, in list order, and the total under it. */
-export async function expectProjectTaskCounts(
+/** Every message shown, oldest first. */
+export async function expectMessages(
 	browser: WebdriverIO.Browser,
-	counts: string[],
-	total: string,
+	messages: string[],
 ) {
-	await waitForTexts(browser, 'project-row-task-count', counts);
-	await waitForTexts(browser, 'projects-total', [total]);
+	if (messages.length === 0) {
+		await byTestId(browser, 'no-messages').waitForDisplayed();
+		return;
+	}
+	await waitForTexts(browser, 'message-text', messages);
+}
+
+/** The newest messages shown, oldest first, whatever is above them: how
+ * many older ones a chat keeps showing is up to each branch. */
+export async function expectNewestMessages(
+	browser: WebdriverIO.Browser,
+	messages: string[],
+) {
+	await waitForTexts(browser, 'message-text', messages, all =>
+		all.slice(-messages.length),
+	);
+}
+
+/** Loads older messages until `text` is the first one shown. */
+export async function loadOlderUntil(
+	browser: WebdriverIO.Browser,
+	text: string,
+) {
+	await browser.waitUntil(
+		async () => {
+			const [first] = await texts(browser, 'message-text');
+			if (first === text) return true;
+			const loadOlder = byTestId(browser, 'load-older');
+			if (await loadOlder.isClickable().catch(() => false))
+				await loadOlder.click();
+			return false;
+		},
+		{ interval: 300, timeoutMsg: `"${text}" never became the first message` },
+	);
 }
 
 export async function expectGreeting(

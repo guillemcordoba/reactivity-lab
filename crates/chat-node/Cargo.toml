@@ -1,5 +1,5 @@
 [package]
-name = "projects-node"
+name = "chat-node"
 version = "0.1.0"
 edition = "2024"
 

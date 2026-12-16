@@ -671,6 +671,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "chat-node"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "futures",
+ "p2panda",
+ "p2panda-core",
+ "rand 0.9.5",
+ "serde",
+ "serde_json",
+ "sqlx",
+ "tempfile",
+ "tokio",
+ "tokio-stream",
+ "tracing",
+]
+
+[[package]]
 name = "chrono"
 version = "0.4.45"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5012,24 +5030,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "projects-node"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "futures",
- "p2panda",
- "p2panda-core",
- "rand 0.9.5",
- "serde",
- "serde_json",
- "sqlx",
- "tempfile",
- "tokio",
- "tokio-stream",
- "tracing",
-]
-
-[[package]]
 name = "quick-xml"
 version = "0.42.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5185,8 +5185,8 @@ name = "reactivity-lab"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "chat-node",
  "futures",
- "projects-node",
  "serde",
  "serde_json",
  "tauri",

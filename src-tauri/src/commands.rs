@@ -5,9 +5,9 @@
 use std::sync::Arc;
 
 use anyhow::anyhow;
-use projects_node::Node;
-use projects_node::profiles::Profile;
-use projects_node::projects::{ProjectHandle, ProjectId, ProjectSummary, Task, TaskId};
+use chat_node::Node;
+use chat_node::chats::{ChatHandle, ChatId, ChatSummary, Message, MessageId};
+use chat_node::profiles::Profile;
 use tauri::State;
 
 type CommandResult<T> = Result<T, String>;
@@ -17,19 +17,9 @@ fn stringify(err: anyhow::Error) -> String {
 }
 
 /// A write is readable as soon as it returns, so this sees it.
-async fn read_project(node: &Node, project_id: &ProjectId) -> anyhow::Result<ProjectSummary> {
-    let projects = node.projects().await?;
-    let project = projects
-        .into_iter()
-        .find(|project| &project.id == project_id);
-    project.ok_or_else(|| anyhow!("not in project {project_id}"))
-}
-
-/// A write is readable as soon as it returns, so this sees it.
-async fn read_task(project_handle: &ProjectHandle, task_id: &TaskId) -> anyhow::Result<Task> {
-    let tasks = project_handle.tasks().await?;
-    let task = tasks.into_iter().find(|task| &task.id == task_id);
-    task.ok_or_else(|| anyhow!("no task {task_id:?}"))
+async fn read_message(chat_handle: &ChatHandle, message_id: &MessageId) -> anyhow::Result<Message> {
+    let message = chat_handle.message(message_id).await?;
+    message.ok_or_else(|| anyhow!("no message {message_id:?}"))
 }
 
 #[tauri::command]
@@ -53,126 +43,120 @@ pub async fn set_my_profile(
 }
 
 #[tauri::command]
-pub async fn projects(node: State<'_, Arc<Node>>) -> CommandResult<Vec<ProjectSummary>> {
-    node.projects().await.map_err(stringify)
+pub async fn chats(node: State<'_, Arc<Node>>) -> CommandResult<Vec<ChatSummary>> {
+    node.chats().await.map_err(stringify)
 }
 
 #[tauri::command]
-pub async fn create_project(
-    node: State<'_, Arc<Node>>,
-    name: String,
-) -> CommandResult<ProjectSummary> {
-    async {
-        let project_handle = node.create_project(name).await?;
-        read_project(&node, project_handle.id()).await
-    }
-    .await
-    .map_err(stringify)
-}
-
-/// The project's name is empty until a peer that has it is found.
-#[tauri::command]
-pub async fn join_project(
-    node: State<'_, Arc<Node>>,
-    project_id: ProjectId,
-) -> CommandResult<ProjectSummary> {
-    async {
-        node.join_project(project_id.clone()).await?;
-        read_project(&node, &project_id).await
-    }
-    .await
-    .map_err(stringify)
-}
-
-/// Returns the id of the project left.
-#[tauri::command]
-pub async fn leave_project(
-    node: State<'_, Arc<Node>>,
-    project_id: ProjectId,
-) -> CommandResult<ProjectId> {
-    let left = node.leave_project(project_id.clone()).await;
-    left.map_err(stringify)?;
-    Ok(project_id)
-}
-
-#[tauri::command]
-pub async fn rename_project(
-    node: State<'_, Arc<Node>>,
-    project_id: ProjectId,
-    name: String,
-) -> CommandResult<ProjectSummary> {
-    async {
-        node.project(project_id.clone()).await?.rename(name).await?;
-        read_project(&node, &project_id).await
-    }
-    .await
-    .map_err(stringify)
-}
-
-#[tauri::command]
-pub async fn tasks(node: State<'_, Arc<Node>>, project_id: ProjectId) -> CommandResult<Vec<Task>> {
-    let project_handle = node.project(project_id).await;
-    project_handle
-        .map_err(stringify)?
-        .tasks()
+pub async fn create_chat(node: State<'_, Arc<Node>>, name: String) -> CommandResult<ChatSummary> {
+    async { node.create_chat(name).await?.summary().await }
         .await
         .map_err(stringify)
 }
 
-/// One task as this node has it now, `None` if there is no such task (or it
-/// was deleted).
+/// The chat's name is empty until a peer that has it is found.
 #[tauri::command]
-pub async fn task(
-    node: State<'_, Arc<Node>>,
-    project_id: ProjectId,
-    task_id: TaskId,
-) -> CommandResult<Option<Task>> {
-    let project_handle = node.project(project_id).await.map_err(stringify)?;
-    let tasks = project_handle.tasks().await.map_err(stringify)?;
-    Ok(tasks.into_iter().find(|task| task.id == task_id))
+pub async fn join_chat(node: State<'_, Arc<Node>>, chat_id: ChatId) -> CommandResult<ChatSummary> {
+    async { node.join_chat(chat_id).await?.summary().await }
+        .await
+        .map_err(stringify)
 }
+
+/// Returns the id of the chat left.
 #[tauri::command]
-pub async fn add_task(
+pub async fn leave_chat(node: State<'_, Arc<Node>>, chat_id: ChatId) -> CommandResult<ChatId> {
+    let left = node.leave_chat(chat_id.clone()).await;
+    left.map_err(stringify)?;
+    Ok(chat_id)
+}
+
+#[tauri::command]
+pub async fn rename_chat(
     node: State<'_, Arc<Node>>,
-    project_id: ProjectId,
-    text: String,
-) -> CommandResult<Task> {
+    chat_id: ChatId,
+    name: String,
+) -> CommandResult<ChatSummary> {
     async {
-        let project_handle = node.project(project_id).await?;
-        let task_id = project_handle.add_task(text).await?;
-        read_task(&project_handle, &task_id).await
+        let chat_handle = node.chat(chat_id).await?;
+        chat_handle.rename(name).await?;
+        chat_handle.summary().await
+    }
+    .await
+    .map_err(stringify)
+}
+
+/// Newest first: up to `limit` messages sent before the message `before`, or
+/// the newest ones without it.
+#[tauri::command]
+pub async fn messages(
+    node: State<'_, Arc<Node>>,
+    chat_id: ChatId,
+    before: Option<MessageId>,
+    limit: u32,
+) -> CommandResult<Vec<Message>> {
+    async {
+        let chat_handle = node.chat(chat_id).await?;
+        chat_handle.messages(before.as_ref(), limit).await
+    }
+    .await
+    .map_err(stringify)
+}
+
+/// One message as this node has it now, `None` if there is no such message
+/// (or it was deleted).
+#[tauri::command]
+pub async fn message(
+    node: State<'_, Arc<Node>>,
+    chat_id: ChatId,
+    message_id: MessageId,
+) -> CommandResult<Option<Message>> {
+    async { node.chat(chat_id).await?.message(&message_id).await }
+        .await
+        .map_err(stringify)
+}
+
+#[tauri::command]
+pub async fn post_message(
+    node: State<'_, Arc<Node>>,
+    chat_id: ChatId,
+    text: String,
+) -> CommandResult<Message> {
+    async {
+        let chat_handle = node.chat(chat_id).await?;
+        let message_id = chat_handle.post_message(text).await?;
+        read_message(&chat_handle, &message_id).await
     }
     .await
     .map_err(stringify)
 }
 
 #[tauri::command]
-pub async fn update_task(
+pub async fn edit_message(
     node: State<'_, Arc<Node>>,
-    project_id: ProjectId,
-    task_id: TaskId,
+    chat_id: ChatId,
+    message_id: MessageId,
     text: String,
-) -> CommandResult<Task> {
+) -> CommandResult<Message> {
     async {
-        let project_handle = node.project(project_id).await?;
-        project_handle.update_task(task_id.clone(), text).await?;
-        read_task(&project_handle, &task_id).await
+        let chat_handle = node.chat(chat_id).await?;
+        chat_handle.edit_message(message_id.clone(), text).await?;
+        read_message(&chat_handle, &message_id).await
     }
     .await
     .map_err(stringify)
 }
 
-/// Returns the id of the task deleted.
+/// Returns the id of the message deleted.
 #[tauri::command]
-pub async fn delete_task(
+pub async fn delete_message(
     node: State<'_, Arc<Node>>,
-    project_id: ProjectId,
-    task_id: TaskId,
-) -> CommandResult<TaskId> {
+    chat_id: ChatId,
+    message_id: MessageId,
+) -> CommandResult<MessageId> {
     async {
-        let project_handle = node.project(project_id).await?;
-        project_handle.delete_task(task_id.clone()).await?;
-        Ok(task_id)
+        let chat_handle = node.chat(chat_id).await?;
+        chat_handle.delete_message(message_id.clone()).await?;
+        Ok(message_id)
     }
     .await
     .map_err(stringify)

@@ -1,4 +1,4 @@
-// Hand-written mirrors of the Rust types in crates/projects-node/src/profiles.
+// Hand-written mirrors of the Rust types in crates/chat-node/src/profiles.
 
 export interface Profile {
 	name: string;

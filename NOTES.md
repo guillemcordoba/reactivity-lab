@@ -13,31 +13,31 @@ topics of every kind. Each open topic is applied by a task of its own.
 | `topic.rs` | 35 | `Topic`, what a kind of topic implements, and `derive_topic_id` |
 | `open_topics.rs` | 114 | `OpenTopics<T>`: `open`, `publish`, `close`, and the task that applies a topic |
 | `profiles/` | 182 | `mod.rs` 67, `topic.rs` 43, `store.rs` 72 |
-| `projects/` | 535 | `mod.rs` 222, `topic.rs` 56, `store.rs` 257 |
+| `chats/` | 654 | `mod.rs` 244, `topic.rs` 52, `store.rs` 358 |
 
 ## What a kind of topic says
 
 ```rust
-impl Topic for ProjectTopic {
-    type Op = ProjectOp;
-    type Store = ProjectsStore;
+impl Topic for ChatTopic {
+    type Op = ChatOp;
+    type Store = ChatsStore;
     fn id(&self) -> p2panda::Topic { ... }
-    async fn apply(&self, store: &ProjectsStore, header: &Header, op: &ProjectOp)
+    async fn apply(&self, store: &ChatsStore, header: &Header, op: &ChatOp)
         -> anyhow::Result<()> { ... }
 }
 ```
 
 What goes on the wire, where it is applied, and how, in one place. A value
-of the type is one topic: `ProjectTopic(project_id)` derives the topic's
-id and tells `apply` which project an operation belongs to, so nothing has
-to be bound to a project at runtime.
+of the type is one topic: `ChatTopic(chat_id)` derives the topic's
+id and tells `apply` which chat an operation belongs to, so nothing has
+to be bound to a chat at runtime.
 
 ## What the node does with a topic
 
 ```rust
-self.project_topics.open(topic).await?;
-self.project_topics.publish(&topic, op).await?;
-self.project_topics.close(&topic).await?;
+self.chat_topics.open(topic).await?;
+self.chat_topics.publish(&topic, op).await?;
+self.chat_topics.close(&topic).await?;
 ```
 
 - **`open`** starts syncing the topic and spawns a task. For every operation
@@ -49,7 +49,7 @@ self.project_topics.close(&topic).await?;
   `publish` from applying at the same time.
 - **`close`** stops the task and the sync.
 
-A handle (`ProfilesHandle`, `ProjectHandle`) is built on demand from the node
+A handle (`ProfilesHandle`, `ChatHandle`) is built on demand from the node
 and one topic. It holds nothing else.
 
 ## The node holds every kind of topic
@@ -59,8 +59,8 @@ pub struct Node {
     me: VerifyingKey,
     pub(crate) profiles_store: ProfilesStore,
     pub(crate) profile_topics: OpenTopics<ProfileTopic>,
-    pub(crate) projects_store: ProjectsStore,
-    pub(crate) project_topics: OpenTopics<ProjectTopic>,
+    pub(crate) chats_store: ChatsStore,
+    pub(crate) chat_topics: OpenTopics<ChatTopic>,
 }
 ```
 
@@ -83,34 +83,35 @@ No type erasure, no casts, no boxed futures.
 `apply` is given the operation's p2panda header: who wrote it and when.
 Where two writes can conflict, it derives a value from the header that sorts
 the same way on every node, and the later write wins. That is three
-operations: setting a profile, renaming a project, and updating a task.
-Creating a task cannot conflict, and a delete always wins. This is each
-kind's own choice: `Topic` says nothing about it.
+operations: setting a profile, renaming a chat, and editing a message.
+Posting a message cannot conflict, and a delete always wins. The same key
+orders messages, so one that arrives late sorts where it was written. This
+is each kind's own choice: `Topic` says nothing about it.
 
-An update can reach a node before the create it follows, when they come from
-different peers. The update is kept, and the create then only fixes where the
-task sits in the list.
+An edit can reach a node before the post it follows, when they come from
+different peers. The edit is kept, and the post then only fixes where the
+message sits in the chat.
 
 ## Events
 
 A store announces its own changes on a broadcast channel, so an event goes
 out only when a write changed something, whether it came from this node or
-a peer. Every project's task events share one channel, and a
-`ProjectHandle`'s `events()` filters it to its own project. A subscriber
+a peer. Every chat's message events share one channel, and a
+`ChatHandle`'s `events()` filters it to its own chat. A subscriber
 that falls behind gets `Lagged` and is expected to read again.
 
 ## What is checked at runtime
 
 - **Publishing to a topic that is not open.** `publish` returns an error.
-- **A handle for a project this node is not in.** `node.project(id)` fails.
+- **A handle for a chat this node is not in.** `node.chat(id)` fails.
 
 ## How dynamic topics work
 
-- **Opening at runtime.** `create_project` and `join_project` open the
-  project's topic.
-- **Reopening at start.** `Node::spawn` reads the joined projects from the
+- **Opening at runtime.** `create_chat` and `join_chat` open the
+  chat's topic.
+- **Reopening at start.** `Node::spawn` reads the joined chats from the
   store and opens each.
-- **Closing.** `leave_project` closes it.
+- **Closing.** `leave_chat` closes it.
 
 ## What this costs
 
@@ -128,12 +129,12 @@ that falls behind gets `Lagged` and is expected to read again.
 
 ## Rough edges found
 
-- **A `ProjectHandle` outlives leaving.** Its reads still work, and its
+- **A `ChatHandle` outlives leaving.** Its reads still work, and its
   writes fail with "topic is not open".
-- **Membership is local.** Which projects a node is in lives in its own table
+- **Membership is local.** Which chats a node is in lives in its own table
   and is never synced. Renaming is an operation; joining and leaving are not.
-- **A project is announced before it has a name.** `create_project` joins,
-  then renames, so listeners see the project twice, first with an empty name.
+- **A chat is announced before it has a name.** `create_chat` joins,
+  then renames, so listeners see the chat twice, first with an empty name.
 
 ## Not checked
 

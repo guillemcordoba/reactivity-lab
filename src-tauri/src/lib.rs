@@ -3,7 +3,7 @@ mod events;
 
 use std::path::PathBuf;
 
-use projects_node::{Node, NodeConfig};
+use chat_node::{Node, NodeConfig};
 use tauri::Manager;
 use tracing_subscriber::EnvFilter;
 
@@ -37,16 +37,16 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             commands::my_profile,
             commands::set_my_profile,
-            commands::projects,
-            commands::create_project,
-            commands::join_project,
-            commands::leave_project,
-            commands::rename_project,
-            commands::tasks,
-            commands::task,
-            commands::add_task,
-            commands::update_task,
-            commands::delete_task,
+            commands::chats,
+            commands::create_chat,
+            commands::join_chat,
+            commands::leave_chat,
+            commands::rename_chat,
+            commands::messages,
+            commands::message,
+            commands::post_message,
+            commands::edit_message,
+            commands::delete_message,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
