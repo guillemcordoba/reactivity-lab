@@ -185,7 +185,7 @@ seeing the name of a chat he joined).
 | `runes-invalidate` | Invalidate | A `$state` field; any event reloads the whole window in one read |
 | `runes-patch` | Patch | A `LiveQuery`: listens while read, reduces each event into its value (the newest page and the older pages loaded); components `await` it under Svelte's experimental async |
 | `svelte-stores` | Patch | `loadAndListen`, a `readable` store that listens while subscribed and reduces each event in, read with `$store` |
-| `tanstack-query-invalidate` | Patch pages, invalidate entities | TanStack Query, no stores: an infinite query of pages of message ids, and a query per message keyed apart (`['messages', id]`); a created or deleted message is patched into the pages, an edit invalidates only its message |
+| `tanstack-query-invalidate` | Fine-grained invalidate | TanStack Query, no stores: one window query per chat, the newest messages' ids read in one call in the backend's order, and a query per message keyed apart (`['messages', id]`); a created or deleted message reads the window again, an edit only its message |
 | `tanstack-query-patch` | Patch | TanStack Query, no stores: an infinite query of pages of messages; each event is reduced into its pages with `setQueryData`, never invalidating them (that would read every loaded page again) |
 | `signalium-invalidate` | Invalidate | `loadAndListen`, a Signalium relay that listens while watched and reloads the whole window on each event; writes are Signalium `task`s; bridged into components |
 | `signalium-patch` | Patch | The same relay, reducing each event into its value |
